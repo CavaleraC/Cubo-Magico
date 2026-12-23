@@ -149,11 +149,35 @@
           <button id="replay">Repetir</button>
           <button id="next" class="primary">Avançar</button>
         </div>
-        <div class="options">
-          <label class="choice">Método <select data-method><option value="curto">Rápido, cerca de 20 giros</option><option value="camadas">Camadas, para aprender</option></select></label>
-          <label id="track-choice" class="choice"><input id="track" type="checkbox" checked /> Conferir com a câmera</label>
-          <button data-flip class="quiet" hidden>Trocar câmera</button>
-          <button id="guide-scan" class="quiet">Escanear de novo</button>
+        <div class="toolbar">
+          <button class="settings-open" popovertarget="guide-settings">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9" /><circle cx="15" cy="7" r="3" /><circle cx="9" cy="17" r="3" /></svg>
+            Ajustes
+          </button>
+          <button id="guide-scan" class="quiet">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5" /></svg>
+            Escanear de novo
+          </button>
+        </div>
+        <div id="guide-settings" class="settings" popover role="dialog" aria-labelledby="guide-settings-title">
+          <header>
+            <h2 id="guide-settings-title">Ajustes</h2>
+            <button class="quiet settings-close" popovertarget="guide-settings" popovertargetaction="hide" aria-label="Fechar ajustes">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
+          </header>
+          <div class="settings-group">
+            <label class="setting stacked">
+              <span class="setting-name">Método</span>
+              <select data-method><option value="curto">Rápido, cerca de 20 giros</option><option value="camadas">Camadas, para aprender</option></select>
+            </label>
+            <label id="track-choice" class="setting">
+              <span class="setting-name">Conferir com a câmera</span>
+              <input id="track" type="checkbox" role="switch" aria-describedby="track-hint" checked />
+              <span id="track-hint" class="setting-hint">Avança sozinho quando vê o giro. Desligado, use os botões.</span>
+            </label>
+            <button data-flip hidden>Trocar câmera</button>
+          </div>
           <p class="keys">No teclado: seta direita avança, esquerda volta, para baixo repete.</p>
         </div>
         <div id="simulation" class="options" hidden>

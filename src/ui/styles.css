@@ -204,8 +204,6 @@ button:disabled { color: var(--line); cursor: default; }
 a.quiet { display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: 1rem; font-weight: 560; text-decoration: none; }
 /* Ajustes: separados do passo, menores e sem disputar atenção. */
 .options { display: flex; flex-wrap: wrap; align-items: start; gap: 0 0.5rem; margin-inline-start: -1rem; font-size: 0.9375rem; }
-[data-panel='guide'] .options:not(#simulation) { position: relative; padding-block-start: 0.75rem; }
-[data-panel='guide'] .options:not(#simulation)::before { content: ''; position: absolute; inset: 0 0 auto 1rem; border-block-start: 1px solid var(--steel); }
 details { flex: 0 1 auto; }
 details[open] { flex-basis: 100%; }
 summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
@@ -222,7 +220,7 @@ summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .ribbon .formula { text-decoration: underline 2px; text-underline-offset: 0.35em; }
 /* Com uma lição na tela, há mais para ler: a instrução cede um pouco de espaço. */
 [data-lesson] .instruction { min-block-size: 2lh; font-size: clamp(1.45rem, 1rem + 1.6vw, 2.4rem); }
-.keys { display: none; align-self: center; padding-inline: 1rem; color: var(--ash); font-size: 0.875rem; }
+.keys { display: none; padding: 0.9rem 1.25rem; border-block-start: 1px solid var(--steel); color: var(--ash); font-size: 0.875rem; }
 @media (hover: hover) and (pointer: fine) { .keys { display: block; } }
 .message { white-space: pre-line; max-inline-size: 60ch; }
 .message + button { margin-block-start: 0.75rem; }
@@ -241,7 +239,7 @@ select, input[type='number'] {
   font: inherit;
 }
 
-/* Barra da leitura: só o que se usa com o cubo na mão. As pontas alinham com os botões de cima. */
+/* Barra da leitura e do guia: só o que se usa com o cubo na mão. As pontas alinham com os botões de cima. */
 .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; align-self: start; gap: 0.5rem; font-size: 0.9375rem; }
 .toolbar button { display: inline-flex; align-items: center; gap: 0.6rem; }
 .settings-open { border: 1px solid var(--steel); background: none; }
@@ -260,6 +258,8 @@ select, input[type='number'] {
 .setting-name { font-weight: 560; }
 .setting-hint { color: var(--ash); font-size: 0.875rem; line-height: 1.4; }
 .setting select { max-inline-size: 11rem; }
+.setting.stacked { grid-template-columns: minmax(0, 1fr); row-gap: 0.4rem; }
+.setting.stacked select { max-inline-size: none; }
 .settings footer { display: flex; justify-content: space-between; padding: 0.25rem; border-block-start: 1px solid var(--steel); font-size: 0.875rem; }
 .settings footer .quiet { font-weight: 500; }
 @media (hover: hover) and (pointer: fine) {
@@ -373,7 +373,7 @@ input[role='switch'] {
   color: var(--white);
 }
 .flip svg { inline-size: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.camera:not([data-active]) .flip, body[data-screen='guide'] .flip, body:not([data-tracking]) .options [data-flip] { display: none; }
+.camera:not([data-active]) .flip, body[data-screen='guide'] .flip, body:not([data-tracking]) .settings [data-flip] { display: none; }
 
 /* No guia, o vídeo vira uma janela pequena no canto do cubo 3D. */
 body[data-screen='guide'] :is(.camera, .stage) { grid-area: 1 / 1; }
