@@ -11,9 +11,10 @@ import { recover, rotationsBetween, type Verdict } from './tracker'
  * webcam vê o lado oposto ao da pessoa: um giro da face da frente não muda nada
  * do que ela enxerga, então é trocado por uma virada do cubo. Outros giros também
  * podem não mudar nada na face à vista; se uma virada próxima resolver, ela vem antes.
+ * As fórmulas só são cortadas por viradas com `turning`: quem as decora precisa delas inteiras.
  */
-export const plan = (state: string, turns: readonly GuidedMove[], cameraFacesUser: boolean | null) =>
-  planSteps(turns, { start: state, avoid: cameraFacesUser ? 'F' : null, sees: cameraFacesUser === null ? null : cameraFacesUser ? 'B' : 'F' })
+export const plan = (state: string, turns: readonly GuidedMove[], cameraFacesUser: boolean | null, turning = false) =>
+  planSteps(turns, { start: state, turning: turning && cameraFacesUser !== null, avoid: cameraFacesUser ? 'F' : null, sees: cameraFacesUser === null ? null : cameraFacesUser ? 'B' : 'F' })
 
 /** Cor do centro que a câmera vê num cubo segurado assim. */
 export const cameraCenter = (state: string, cameraFacesUser: boolean) =>
@@ -33,11 +34,11 @@ const leading = (steps: readonly Move[]) => {
  * para o outro lado continua até lá, em vez de receber um plano novo a cada
  * posição do caminho.
  */
-function turnedOver(player: Player, verdict: Extract<Verdict, { kind: 'follow' }>, cameraFacesUser: boolean) {
+function turnedOver(player: Player, verdict: Extract<Verdict, { kind: 'follow' }>, cameraFacesUser: boolean, turning: boolean) {
   const { state, index } = player
   const steps = player.steps.slice(index)
-  const lesson = steps[0]?.lesson
-  const label = (moves: readonly Move[]): GuidedMove[] => moves.map((move) => (lesson ? { ...move, lesson } : { ...move }))
+  const { lesson, aside } = steps[0] ?? {}
+  const label = (moves: readonly Move[]): GuidedMove[] => moves.map((move) => ({ ...move, ...(lesson && { lesson }), ...(aside && { aside }) }))
   let since = index
   while (since > 0 && isRotation(player.steps[since - 1]!) && player.steps[since - 1]!.lesson === lesson) since--
   const from = applyMoves(state, invertAll(player.steps.slice(since, index)))
@@ -47,7 +48,7 @@ function turnedOver(player: Player, verdict: Extract<Verdict, { kind: 'follow' }
   const goal = steps.slice(0, pending).reduce(rotateHolding, holdingOf(state))
   const rest = pending > 0
     ? [...label(rotationsBetween(verdict.holding, goal)), ...steps.slice(pending)]
-    : plan(moved, physicalTurns(state, steps), cameraFacesUser)
+    : plan(moved, physicalTurns(state, steps), cameraFacesUser, turning)
   player.turnedOver(index - since, history, rotationsBetween(holdingOf(state), verdict.holding), rest)
 }
 
@@ -70,7 +71,7 @@ function planned(state: string, steps: readonly Move[], done: number, reached: s
 }
 
 /** Leva a tela até onde o cubo real está e refaz os passos que faltam, se preciso. */
-export function applyVerdict(player: Player, verdict: Extract<Verdict, { kind: 'follow' }>, cameraFacesUser: boolean) {
+export function applyVerdict(player: Player, verdict: Extract<Verdict, { kind: 'follow' }>, cameraFacesUser: boolean, turning = false) {
   const { state, index } = player
   const steps = player.steps.slice(index)
   const turns = verdict.turns.map(({ base, turns: n }) => ({ base: FACE_TURNS.find((f) => state[centerIndex(f as Face)] === base)!, turns: n }))
@@ -87,7 +88,7 @@ export function applyVerdict(player: Player, verdict: Extract<Verdict, { kind: '
     return
   }
   if (turns.length === 0) {
-    turnedOver(player, verdict, cameraFacesUser)
+    turnedOver(player, verdict, cameraFacesUser, turning)
     return
   }
   const remaining = physicalTurns(state, steps)
@@ -95,5 +96,5 @@ export function applyVerdict(player: Player, verdict: Extract<Verdict, { kind: '
   // O que foi feito fora do previsto continua na lição em que aconteceu.
   const lesson = steps[0]?.lesson
   const history = lesson ? executed.map((move) => ({ ...move, lesson })) : executed
-  player.follow(history, plan(reached, left, cameraFacesUser))
+  player.follow(history, plan(reached, left, cameraFacesUser, turning))
 }

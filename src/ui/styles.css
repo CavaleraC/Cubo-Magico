@@ -277,6 +277,9 @@ summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .basics-letters dt { color: var(--white); font-family: 'Anybody Variable', sans-serif; font-weight: 640; }
 /* A sequência para decorar, separada dos giros que só preparam. */
 .ribbon .formula { text-decoration: underline 2px; text-underline-offset: 0.35em; }
+/* As letras do tutorial, quando o cubo vira no meio da fórmula e elas mudam. */
+.written { margin-block: 0.15rem 0.35rem; color: var(--ash); font-size: 0.9375rem; line-height: 1.35; }
+.written strong { color: var(--white); font-weight: 640; text-decoration: underline 2px; text-underline-offset: 0.25em; }
 /* Com uma lição na tela, há mais para ler: a instrução cede um pouco de espaço. */
 [data-lesson] .instruction { min-block-size: 2lh; font-size: clamp(1.45rem, 1rem + 1.6vw, 2.4rem); }
 .keys { display: none; padding: 0.9rem 1.25rem; border-block-start: 1px solid var(--steel); color: var(--ash); font-size: 0.875rem; }

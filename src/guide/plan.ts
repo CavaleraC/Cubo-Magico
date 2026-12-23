@@ -86,6 +86,8 @@ export interface PlanOptions {
   readonly avoid?: Face | null
   /** Face que a câmera vê. Um giro que não muda nada nela custa mais. */
   readonly sees?: Face | null
+  /** Permite virar o cubo no meio de uma fórmula, para a câmera ver todos os giros. */
+  readonly turning?: boolean
 }
 
 /** Mais que uma virada, para ela vir antes do giro quando isso o deixa à vista. */
@@ -94,8 +96,9 @@ const UNSEEN = 4
 /**
  * Para cada giro, as faces (pela cor do centro) em que ele aparece: a imagem
  * muda, e de um jeito que não se confunde com o mesmo giro para o outro lado.
+ * Com `surely`, trocar só vermelho por laranja não conta: em luz quente, são quase iguais.
  */
-function telltales(solution: readonly GuidedMove[], start: string): readonly ReadonlySet<Face>[] {
+function telltales(solution: readonly GuidedMove[], start: string, surely: boolean): readonly ReadonlySet<Face>[] {
   let cube = start
   return solution.map((move) => {
     if (movesCenters(move)) {
@@ -107,7 +110,10 @@ function telltales(solution: readonly GuidedMove[], start: string): readonly Rea
     const base = poseOf(cube).place[move.base as Face]
     const [now, ...turned] = [0, 1, 2, 3].map((turns) => (turns ? applyMove(cube, { base, turns: turns as Turns }) : cube))
     const done = turned[move.turns - 1]!
-    const face = (state: string, f: Face) => state.slice(centerIndex(f) - 4, centerIndex(f) + 5)
+    const face = (state: string, f: Face) => {
+      const letters = state.slice(centerIndex(f) - 4, centerIndex(f) + 5)
+      return surely ? letters.replaceAll('L', 'R') : letters
+    }
     const seen = new Set(FACES.filter((f) => [now!, ...turned].every((other) => other === done || face(other, f) !== face(done, f)))
       .map((f) => cube[centerIndex(f)] as Face))
     cube = done
@@ -124,31 +130,40 @@ const centersOf = (state: string) => [...state].map((color, i) => (i % 9 === 4 ?
  * giro com `grip` só é feito com aqueles centros em cima e na frente; é o que
  * mantém as fórmulas inteiras, mesmo com giros que a câmera não vê. Os que levam
  * os centros já vêm com a letra da mão, e o `grip` deles diz a posição.
+ *
+ * Com `turning`, a fórmula ainda começa na posição do tutorial, mas o cubo pode ser
+ * virado no meio dela. As que têm giros que levam os centros continuam inteiras.
  */
-export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avoid = null, sees = null }: PlanOptions = {}): GuidedMove[] {
-  const seen = sees && telltales(solution, start)
+export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avoid = null, sees = null, turning = false }: PlanOptions = {}): GuidedMove[] {
+  const seen = sees && telltales(solution, start, turning)
+  const whole = new Set(solution.filter(movesCenters).map((move) => move.lesson))
   let routes: Route[] = [{ cost: 0, steps: [], pose: poseOf(centersOf(start)) }]
   for (const [done, move] of solution.entries()) {
     // Entre planos iguais, vira o cubo o mais tarde possível: o giro que já dá para fazer vem antes.
     const haste = (solution.length - done) * 1e-4
     // Guarda só o melhor caminho até cada uma das 24 posições.
     const best = new Map<string, Route>()
+    const loose = turning && move.formula && !whole.has(move.lesson)
+    const fixed = move.formula && !loose
     const consider = (route: Route) => {
       const carries = movesCenters(move)
       const base = carries ? move.base : route.pose.place[move.base as Face]
       // Dentro de uma fórmula a posição já está decidida, e a de trás vale como qualquer outra.
-      const cost = route.cost + (move.formula ? 1 : base === avoid ? TURN_COST.B : TURN_COST[base as Face])
-        + (seen && !move.formula && !seen[done]!.has(route.pose.state[centerIndex(sees)] as Face) ? UNSEEN : 0)
+      const cost = route.cost + (fixed ? 1 : base === avoid ? TURN_COST.B : TURN_COST[base as Face])
+        + (seen && !fixed && !seen[done]!.has(route.pose.state[centerIndex(sees)] as Face) ? UNSEEN : 0)
       const pose = carries ? poseOf(applyMove(route.pose.state, move)) : route.pose
       const known = best.get(pose.state)
       if (!known || cost < known.cost)
         best.set(pose.state, { cost, steps: [...route.steps, { ...move, base }], pose })
     }
     const { grip, lesson } = move
+    const held = (route: Route, front?: Face, aside = false) => regrip(route.pose, grip!.up, front).map(({ cost, steps, pose }): Route =>
+      ({ cost: route.cost + cost + (steps.length > 0 ? haste : 0), steps: [...route.steps, ...steps.map((s) => ({ ...s, lesson, ...(aside && { aside }) }))], pose }))
     for (const route of routes) {
       if (grip) {
-        for (const { cost, steps, pose } of regrip(route.pose, grip.up, grip.front))
-          consider({ cost: route.cost + cost + (steps.length > 0 ? haste : 0), steps: [...route.steps, ...steps.map((s) => ({ ...s, lesson }))], pose })
+        // A lição diz como segurar o cubo no começo da fórmula: só depois disso ele pode virar.
+        const ready = loose && move.written?.at !== 0 ? [route] : held(route, grip.front)
+        for (const option of loose ? ready.flatMap((r) => held(r, undefined, true)) : ready) consider(option)
         continue
       }
       consider(route)

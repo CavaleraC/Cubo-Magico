@@ -122,6 +122,10 @@ export interface GuidedMove extends Move {
   readonly lesson?: Lesson
   /** Faz parte de uma sequência para decorar. */
   readonly formula?: boolean
+  /** A fórmula como está no tutorial, e que giro dela é este. A letra do giro muda se o cubo for virado no meio. */
+  readonly written?: { readonly formula: string; readonly at: number }
+  /** Virada que não é da fórmula: vem no meio dela só para a câmera ver o giro seguinte. */
+  readonly aside?: boolean
   /** Centros que precisam estar em cima e na frente na hora do giro. Os giros que levam os centros sempre trazem os dois. */
   readonly grip?: { readonly up: Face; readonly front?: Face }
 }

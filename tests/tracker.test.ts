@@ -38,6 +38,8 @@ class Scene {
   readonly tracker: Tracker
   /** O nível de ajuda: acima de guiado, a câmera espera vários giros de uma vez. */
   help: Help = 'guiado'
+  /** O cubo pode ser virado no meio das fórmulas, como no modo guiado. */
+  turning = false
   constructor(state: string, readonly facesUser: boolean, readonly random: Random, readonly warm = false) {
     // As referências vêm do escaneamento, com o cubo em outro ponto da luz.
     this.tracker = new Tracker(warm ? byFace((f) => rgbToLab(this.tint(WARM[f], 0.86 + random() * 0.14, 0.04))) : REFERENCES)
@@ -71,7 +73,7 @@ class Scene {
     const samples = this.warm ? this.warmFace(seen) : [...seen].map((c) => makeSample(PAINT[c as Face].map((v) => Math.min(249, v * light + (this.random() - 0.5) * 12)) as unknown as Rgb))
     const verdict = this.tracker.observe(samples, this.situation, (this.now += TICK))
     if (verdict.kind === 'ask') this.asked++
-    if (verdict.kind === 'follow') applyVerdict(this.player, verdict, this.facesUser)
+    if (verdict.kind === 'follow') applyVerdict(this.player, verdict, this.facesUser, this.turning)
     return verdict
   }
   /** O que a câmera vê, sem que o guia aja. */
@@ -265,19 +267,59 @@ describe.each(['dicas', 'memoria'] as const)('fórmulas feitas de memória (%s)'
   })
 })
 
+describe.each([['camadas', solveLayers], ['cfop', solveCfop]] as const)('fórmulas com o cubo virado no meio: %s', (_, solver) => {
+  it.each([true, false])('a câmera acompanha cada giro, mesmo com erros e viradas fora de hora (câmera de frente: %s)', (facesUser) => {
+    const random = seededRandom(101)
+    let [passos, pedidos, perdidos] = [0, 0, 0]
+    for (let i = 0; i < 16; i++) {
+      const state = randomState(random)
+      const scene = new Scene(state, facesUser, random)
+      scene.turning = true
+      scene.player.setSteps(plan(state, solver(state), facesUser, true))
+      const clumsy = i % 2 === 1
+      let guard = 0
+      for (; guard < 400 && scene.player.current; guard++) {
+        const chance = clumsy ? random() : 1
+        const { asked } = scene
+        scene.do(chance < 0.03 ? pick(parseMoves("R U' R2 L D'"), random) : chance < 0.06 ? pick(parseMoves("y y' x"), random) : scene.player.current)
+        const hint = faceToShow(scene.situation)
+        let synced = false
+        for (let k = 0; k < 60 && !synced; k++) {
+          const verdict = scene.look()
+          synced = scene.synced && verdict.kind !== 'ask'
+          const show = verdict.kind === 'ask' ? verdict.face : k % 7 === 6 ? faceToShow(scene.situation) : null
+          if (show && !synced) scene.show(show)
+        }
+        if (!synced && !clumsy) throw new Error(`Perdeu o cubo ${i} no passo ${guard}`)
+        if (!synced) { perdidos++; break }
+        if (!clumsy) { passos++; if (hint || scene.asked > asked) pedidos++ }
+      }
+      if (perdidos > 0 && !scene.synced) continue
+      expect(isSolved(scene.hands)).toBe(true)
+      expect(scene.player.current).toBeNull()
+    }
+    expect(pedidos / passos).toBeLessThan(0.04)
+    // Um erro que a câmera não vê ainda pode separar a tela do cubo; é raro.
+    expect(perdidos).toBeLessThanOrEqual(1)
+  })
+})
+
 describe('luz quente, com vermelho e laranja parecidos', () => {
   it.each([
     { method: 'rápido', solver: null, facesUser: true }, { method: 'camadas', solver: solveLayers, facesUser: false },
     { method: 'CFOP', solver: solveCfop, facesUser: true }, { method: 'CFOP', solver: solveCfop, facesUser: false },
-    { method: 'camadas', solver: solveLayers, facesUser: true }])(
-    'acompanha até o cubo resolvido, com poucos pedidos de outra face ($method, câmera de frente: $facesUser)', ({ solver, facesUser }) => {
+    { method: 'camadas', solver: solveLayers, facesUser: true },
+    { method: 'camadas, virando nas fórmulas', solver: solveLayers, facesUser: true, turning: true },
+    { method: 'CFOP, virando nas fórmulas', solver: solveCfop, facesUser: true, turning: true }] as { method: string; solver: typeof solveLayers | null; facesUser: boolean; turning?: boolean }[])(
+    'acompanha até o cubo resolvido, com poucos pedidos de outra face ($method, câmera de frente: $facesUser)', ({ solver, facesUser, turning = false }) => {
     const random = seededRandom(61)
     const total = { passos: 0, perdidos: 0, falsosErros: 0, pedidos: 0 }
     for (let i = 0; i < 60; i++) {
       const state = randomState(random)
       const scene = new Scene(state, facesUser, random, true)
-      if (solver) scene.player.setSteps(plan(state, solver(state), facesUser))
-      for (let guard = 0; guard < 160 && scene.player.current; guard++) {
+      scene.turning = turning
+      if (solver) scene.player.setSteps(plan(state, solver(state), facesUser, turning))
+      for (let guard = 0; guard < 200 && scene.player.current; guard++) {
         total.passos++
         scene.do(scene.player.current)
         // O guia avisa antes quando a face à vista não vai mudar com o giro.
@@ -296,7 +338,8 @@ describe('luz quente, com vermelho e laranja parecidos', () => {
         if (!synced) { total.perdidos++; break }
       }
     }
-    expect(total.perdidos, JSON.stringify(total)).toBe(0)
+    // Com viradas, mais faces quase todas vermelhas ou laranja passam pela câmera: raramente ela demora a decidir.
+    expect(total.perdidos, JSON.stringify(total)).toBeLessThanOrEqual(turning ? 1 : 0)
     expect(total.falsosErros, JSON.stringify(total)).toBe(0)
     expect(total.pedidos / total.passos, JSON.stringify(total)).toBeLessThan(0.02)
   })

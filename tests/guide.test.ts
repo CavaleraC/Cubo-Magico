@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { applyMoves, formatMoves, parseMoves } from '../src/cube/moves'
 import { randomState, seededRandom } from '../src/cube/scramble'
 import { SOLVED, isSolved } from '../src/cube/state'
-import { centersAt, isRotation, planSteps, progressAt } from '../src/guide/plan'
+import { centersAt, faceTurns, isRotation, physicalTurns, planSteps, progressAt } from '../src/guide/plan'
+import { plan } from '../src/track/follow'
+import { solveCfop } from '../src/solver/cfop'
+import { solveLayers } from '../src/solver/layers'
 import { solve } from '../src/solver/solve'
 
 describe('passos do guia', () => {
@@ -52,6 +55,52 @@ describe('passos do guia', () => {
     expect(seen(null).hidden).toBeGreaterThan(0)
     expect(seen('B').hidden).toBe(0)
     expect(seen('B').rotations).toBeLessThanOrEqual(seen(null).rotations + 1)
+  })
+  it.each([['camadas', solveLayers, 1, 1], ['cfop', solveCfop, 1.5, 0]] as const)('vira o cubo no meio das fórmulas para a câmera ver os giros: %s', (_, solver, limit, front) => {
+    const random = seededRandom(43)
+    const count = 60
+    let [hidden, before, rotations] = [0, 0, 0]
+    for (let i = 0; i < count; i++) {
+      const start = randomState(random)
+      const solution = solver(start)
+      const whole = plan(start, solution, true)
+      const steps = plan(start, solution, true, true)
+      expect(isSolved(applyMoves(start, steps))).toBe(true)
+      // As mesmas camadas, na mesma ordem: só a posição na mão muda.
+      expect(faceTurns(start, steps)).toEqual(faceTurns(start, whole))
+      // Quem passa a decorar no meio do caminho volta a ter a fórmula inteira.
+      const half = Math.floor(steps.length / 2)
+      const middle = applyMoves(start, steps.slice(0, half))
+      const back = plan(middle, physicalTurns(middle, steps.slice(half)), true)
+      expect(isSolved(applyMoves(middle, back))).toBe(true)
+      const unseen = (list: typeof steps) => {
+        let held = start
+        return list.filter((step) => {
+          const next = applyMoves(held, [step])
+          const same = !isRotation(step) && next.slice(45) === held.slice(45)
+          held = next
+          return same
+        }).length
+      }
+      for (const list of [whole, back]) for (const step of list) {
+        expect(step.aside).toBeUndefined()
+        if (step.written) expect(formatMoves([step])).toBe(step.written.formula.split(' ')[step.written.at])
+      }
+      hidden += unseen(steps)
+      before += unseen(whole)
+      rotations += steps.filter(isRotation).length
+      // A fórmula começa como a lição manda segurar: as viradas a mais só vêm depois.
+      steps.forEach((step, k) => {
+        if (step.written?.at !== 0 || isRotation(step)) return
+        let ready = k
+        while (steps[ready - 1]?.aside) ready--
+        const { up, front: facing } = centersAt(applyMoves(start, steps.slice(0, ready)), step)
+        expect([up, facing]).toEqual([step.grip!.up, step.grip!.front])
+      })
+    }
+    expect(hidden / count).toBeLessThan(limit)
+    expect(before / count).toBeGreaterThan(3)
+    expect(rotations / count).toBeLessThan(front ? 42 : 16)
   })
   it('conta só os giros no progresso', () => {
     const steps = parseMoves("R y U x' F")

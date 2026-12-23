@@ -235,6 +235,11 @@ export class Tracker {
   stranger: Face | null = null
   /** Como o cubo real estava quando a pessoa avançou ou voltou à mão. */
   private ignored: string | null = null
+  /**
+   * Como o cubo estava diante da câmera quando foi visto virado sem o giro pedido. A face
+   * mostrada em seguida parte daí: sem isto, a inclinação dela se passaria por um giro.
+   */
+  private turned: Holding | null = null
 
   /** Cores do cubo nesta luz; partem do escaneamento e se ajustam durante o guia. */
   references: ByFace<Lab>
@@ -258,6 +263,7 @@ export class Tracker {
       this.key = key
       this.options = hypotheses(state, turns, reach(situation))
       this.alive = null
+      this.turned = null
       this.proof.clear()
       this.conclusion.key = ''
     }
@@ -269,10 +275,12 @@ export class Tracker {
     // Numa face de uma cor só, o giro dela na imagem não aparece: cada hipótese parte da posição que ela prevê.
     const own = Array.from({ length: reach(situation) + 1 }, (_, done) => this.likelyViews(heldAfter(situation, done), done > 0 ? held : target, done > 0 ? target : after))
     if (far) own[byHeart(situation)]!.unshift(...this.likelyViews(heldAtEnd(situation), null, null))
+    const near = this.turned ? this.likelyViews(this.turned, null, null) : []
+    const viewsOf = ({ kind, done }: Hypothesis) => (kind === 'mistake' ? own[done]! : [...own[done]!, ...near])
     const find = (views: readonly View[] | null) => {
       const found = new Map<Hypothesis, Sighting>()
       for (const option of this.options) {
-        const sighting = this.best(labs, option.state, views ?? own[option.done]!, target ? 2 : 1)
+        const sighting = this.best(labs, option.state, views ?? viewsOf(option), target ? 2 : 1)
         if (sighting) found.set(option, sighting)
       }
       const lowest = Math.min(...[...found.values()].map((s) => s.score))
@@ -320,6 +328,7 @@ export class Tracker {
         // Parado e reconhecido: boa hora de aprender as cores nesta luz.
         if (!done || !seen.has(done)) this.learn(labs, before.state, seen.get(before)!.view)
         this.conclusion.key = ''
+        this.turned = null
         return { kind: 'same' }
       }
       const follow: Verdict = { kind: 'follow', turns: [], done: 0, holding, mistake: false }
@@ -331,8 +340,10 @@ export class Tracker {
       // Giro e virada seguintes feitos juntos: a face nova pode não mostrar o giro.
       // O mesmo vale para um giro que já vira o cubo, como Rw.
       const turned = after && next && isRotation(next) ? seenByUser(after, situation.cameraFacesUser) : null
-      if (done && alive.has(done) && (same(holding, asked) || same(holding, turned)))
+      if (done && alive.has(done) && (same(holding, asked) || same(holding, turned))) {
+        this.turned = seenByUser(holding, situation.cameraFacesUser)
         return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(done.state, [state], seenByUser(holding, situation.cameraFacesUser), seen.get(before)!.view.face) }) ?? { kind: 'same' }
+      }
       // A virada inesperada pode ser só o giro pedido, visto com o vermelho e o laranja trocados.
       if (done && confusable(done.state, frontOf(heldAfter(situation, 1)), before.state, seen.get(before)!.view))
         return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(done.state, [state], held, seen.get(before)!.view.face) }) ?? { kind: 'same' }

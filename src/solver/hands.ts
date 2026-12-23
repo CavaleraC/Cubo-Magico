@@ -67,8 +67,8 @@ export class Hands {
   formula(text: string, lesson: Lesson, setup = 0) {
     this.turn('U', setup, lesson, { grip: { up: YELLOW, front: this.center('F') } })
     // Presa do começo ao fim: a fórmula sai sempre como está escrita, sem viradas a mais no meio.
-    for (const move of parseMoves(text)) {
-      const extra = { formula: true, grip: { up: this.center('U'), front: this.center('F') } }
+    for (const [at, move] of parseMoves(text).entries()) {
+      const extra = { formula: true, written: { formula: text, at }, grip: { up: this.center('U'), front: this.center('F') } }
       if (!movesCenters(move)) { this.turn(move.base as Face, move.turns, lesson, extra); continue }
       this.turns.push({ ...move, lesson, ...extra })
       this.state = applyMove(this.state, move)

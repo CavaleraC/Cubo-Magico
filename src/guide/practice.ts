@@ -52,7 +52,7 @@ export class PracticeLog {
     const own = steps.filter((step) => step.lesson === lesson)
     const from = own.findIndex((step) => step.formula)
     if (from < 0 || this.entries.has(lesson)) return
-    this.entries.set(lesson, { formula: formatMoves(own.slice(from)), stage, outcome: 'sozinho', finished: false })
+    this.entries.set(lesson, { formula: own[from]!.written?.formula ?? formatMoves(own.slice(from)), stage, outcome: 'sozinho', finished: false })
   }
 
   /** Só piora: uma dica não some porque o giro seguinte saiu sem ajuda. Rever uma lição pronta não conta. */
