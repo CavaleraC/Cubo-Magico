@@ -100,6 +100,8 @@ export class GuideScreen implements FrameClient {
   private readonly previous = element<HTMLButtonElement>('previous')
   private readonly replay = element<HTMLButtonElement>('replay')
   private readonly next = element<HTMLButtonElement>('next')
+  private readonly replayText = element('replay-text')
+  private readonly nextText = element('next-text')
   private readonly status = element('track-status')
   private readonly track = element<HTMLInputElement>('track')
 
@@ -493,7 +495,7 @@ export class GuideScreen implements FrameClient {
     const { current } = this.app.player
     if (!current) return ['', 'busy']
     if (this.waiting && !(now < this.note.until && this.note.wrong))
-      return [this.opening ? 'Leia com calma. Sigo sozinho daqui a pouco, ou toque em Continuar.' : this.findingSince === null ? 'Toque em Continuar quando encontrar.' : isHidden(current, this.app.help) ? 'Procure no seu cubo. Depois, a fórmula é com você.' : 'Procure no seu cubo. Já mostro o próximo giro.', 'busy']
+      return [this.opening ? 'Leia com calma. Sigo sozinho daqui a pouco, ou avance pelo botão.' : this.findingSince === null ? 'Quando encontrar, avance pelo botão.' : isHidden(current, this.app.help) ? 'Procure no seu cubo. Depois, a fórmula é com você.' : 'Procure no seu cubo. Já mostro o próximo giro.', 'busy']
     const { hidden } = this
     const face = hidden ? null : faceToShow(this.situation)
     // Um acerto não esconde o aviso de que o próximo giro é invisível; um erro, sim.
@@ -517,7 +519,7 @@ export class GuideScreen implements FrameClient {
     }
     if (face && next && this.watching !== null && face === cameraCenter(applyMoves(this.situation.state, steps.slice(index, index + 2)), this.watching))
       return [`A câmera não vê este giro. Faça-o e já vire o cubo: mostre o centro ${names[face]}.`, 'alert']
-    if (face) return [`Faça o giro primeiro: daqui a câmera não o vê. Depois dele, mostre o centro ${names[face]} ou toque em Avançar.`, 'alert']
+    if (face) return [`Faça o giro primeiro: daqui a câmera não o vê. Depois dele, mostre o centro ${names[face]} ou avance pelo botão.`, 'alert']
     return [isRotation(current) ? 'Siga a seta no vídeo. Avanço sozinho quando você virar.' : 'Gire e segure parado um instante, sem cobrir a face virada para a câmera.', 'busy']
   }
 
@@ -712,7 +714,7 @@ export class GuideScreen implements FrameClient {
     this.renderLesson(state, current)
     this.renderFocus(state, steps, lesson)
     setText(this.stageName, lesson ? `Etapa ${lesson.stage + 1} de ${this.stages.length}${this.opening ? '' : `: ${this.stages[lesson.stage]!.name}`}` : current ? 'Solução' : '')
-    setText(this.count, session ? `${session.count} de 6 faces lidas` : current ? `${isRotation(current) ? 'Antes do movimento' : 'Movimento'} ${turn} de ${total}` : done && total ? `${total} movimentos` : '')
+    setText(this.count, session ? `${session.count} de 6 faces lidas` : current ? `Giro ${turn} de ${total}` : done && total ? `${total} movimentos` : '')
     this.renderProgress(steps, index)
     const tip = this.renderGrip(state, current ?? null)
     const learned = done && total && steps.at(-1)?.lesson ? `Você chegou ao fim do método ${this.app.method === 'cfop' ? 'CFOP' : 'de camadas'}. ${this.app.help === 'guiado' ? 'Na próxima, tente com dicas: a fórmula fica com você.' : ''} ` : ''
@@ -724,8 +726,11 @@ export class GuideScreen implements FrameClient {
     setText(this.ribbonLabel, current?.formula ? 'Fórmula' : lesson ? 'Giros desta parte' : 'Todos os giros')
     this.previous.disabled = index === 0
     this.replay.disabled = !current
-    setText(this.replay, hidden ? 'Ver dica' : 'Repetir')
-    setText(this.next, this.waiting ? 'Continuar' : hidden ? 'Já fiz' : 'Avançar')
+    setText(this.replayText, hidden ? 'Ver dica' : 'Repetir')
+    setText(this.nextText, this.waiting ? 'Continuar' : hidden ? 'Já fiz' : 'Avançar')
+    // No celular só o símbolo aparece: ele muda junto com o que o botão faz.
+    this.replay.toggleAttribute('data-alone', hidden)
+    this.next.toggleAttribute('data-alone', hidden && !this.waiting)
     this.next.disabled = !current
 
     // Com lições, são dezenas de giros: mostra só os da lição atual.

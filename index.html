@@ -157,9 +157,17 @@
           </section>
         </div>
         <div class="controls">
-          <button id="previous">Voltar</button>
-          <button id="replay">Repetir</button>
-          <button id="next" class="primary">Avançar</button>
+          <button id="previous"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg><span class="button-text">Voltar</span></button>
+          <button id="replay">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 3v5h5" /></svg>
+            <svg class="icon" data-alone viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.6.5-.9 1.2-.9 2H9.4c0-.8-.3-1.5-.9-2Z" /></svg>
+            <span id="replay-text" class="button-text"></span>
+          </button>
+          <button id="next" class="primary">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+            <svg class="icon" data-alone viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+            <span id="next-text" class="button-text"></span>
+          </button>
         </div>
         <div class="toolbar">
           <button class="settings-open" popovertarget="guide-settings">

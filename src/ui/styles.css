@@ -193,6 +193,9 @@ button:disabled { color: var(--line); cursor: default; }
   .primary:hover:not(:disabled) { background: var(--white); }
 }
 
+/* O símbolo que vale enquanto a pessoa faz de memória. */
+.controls .icon { vertical-align: -0.2em; margin-inline-end: 0.5rem; }
+button:not([data-alone]) > [data-alone], button[data-alone] > .icon:not([data-alone]) { display: none; }
 /* Com letra muito grande, os botões passam para outra linha em vez de alargar a página. */
 .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .controls button { flex: 1 1 4.25rem; min-block-size: min(3.5rem, 56px); padding-inline: 0.25rem; }
@@ -602,24 +605,45 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
   .controls button { font-size: 0.95rem; }
   .purposes { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
   .purpose { min-block-size: var(--target); padding: 0.5rem 0.75rem; }
-  /* O vídeo precisa de tamanho para a pessoa enquadrar o cubo: o 3D fica ao lado, e não por baixo. */
-  body[data-screen='guide'] .camera { --width: 36vw; block-size: min(var(--width) / var(--aspect), 13rem); margin: max(0.75rem, env(safe-area-inset-top)) 0.75rem; place-self: start end; place-items: start end; }
-  body[data-screen='guide'][data-tracking] .stage { margin-inline-end: calc(min(36vw, 13rem * var(--video-aspect, 0.5625)) + 0.75rem); }
-  /* O aviso da câmera fica logo abaixo do vídeo: no fim da página, ninguém o veria. */
-  body[data-screen='guide'] .step { display: flex; flex-direction: column; }
+  /*
+   * Na resolução, o cubo 3D e o vídeo dividem a largura toda e nunca se cobrem.
+   * O desenho do cubo tem margem para as setas: ela pode entrar por baixo do vídeo, o cubo não.
+   */
+  body[data-screen='guide'] {
+    --frame: min(38vw / var(--video-aspect, 0.5625), 42dvh);
+    --frame-width: calc(var(--frame) * var(--video-aspect, 0.5625));
+    --top: max(0.75rem, env(safe-area-inset-top));
+    --scene: calc(var(--frame) + var(--top) + 0.25rem);
+  }
+  body[data-screen='guide']:not([data-tracking]) { --scene: min(80vw, 42dvh); }
+  body[data-screen='guide'] .app { grid-template: var(--scene) 1fr / minmax(0, 1fr); }
+  body[data-screen='guide'] .camera { z-index: 1; place-self: start end; inline-size: var(--frame-width); block-size: var(--frame); margin: var(--top) 0.75rem 0; }
+  body[data-screen='guide'][data-tracking] .stage { z-index: 2; pointer-events: none; margin-inline-end: calc(var(--frame-width) + 0.75rem); }
+  body[data-screen='guide'][data-tracking] .cube { inset-inline: -12%; }
+  body[data-screen='guide'] .cube canvas { pointer-events: auto; }
+  /* O aviso da câmera é uma faixa logo abaixo dela: no fim da página, ninguém o veria. */
+  /* Mesmo com pouco texto, os botões ficam no pé da tela: a mão os acha sem olhar. */
+  body[data-screen='guide'] .step { display: flex; flex-direction: column; min-block-size: calc(100dvh - var(--scene) - 1rem - var(--target) - 0.5rem - max(0.5rem, env(safe-area-inset-bottom))); }
   body[data-screen='guide'] .step > * { flex: none; }
-  body[data-screen='guide'] .signal { order: -1; margin-block-end: 0.8rem; padding: 0.45rem 0.7rem; }
-  body[data-screen='guide'] .signal .label { display: none; }
+  body[data-screen='guide'] .signal { order: -1; margin-block-end: 0.6rem; padding: 0; border: 0; font-size: 0.9375rem; }
   body[data-screen='guide'] .signal::before { grid-row: 1; }
-  body[data-screen='guide'] .signal p { align-content: center; }
-  body[data-screen='guide'] .panel { gap: 0.75rem; padding-block-start: 0; }
-  .block, .hold, .progress { margin-block-end: 0.8rem; }
-  body[data-screen='guide'] .instruction { margin-block-end: 0.8rem; }
+  body[data-screen='guide'] .signal .label { display: none; }
+  body[data-screen='guide'] .signal p { align-content: center; line-height: 1.3; }
+  body[data-screen='guide'] .panel { align-content: start; gap: 0.6rem; padding-block-start: 0.4rem; }
+  .block, .hold, .progress { margin-block-end: 0.7rem; }
+  .progress { gap: 0.35rem 0.75rem; }
+  .progress :is(.stage-name, .count) { min-block-size: 0; font-size: 0.875rem; }
+  .bar { block-size: 4px; }
+  body[data-screen='guide'] .instruction { min-block-size: 0; margin-block-end: 0.7rem; }
+  /* A instrução e os momentos já dizem isto: continua só para leitores de tela. */
+  .controls .icon { inline-size: 1.5rem; block-size: 1.5rem; margin: 0; vertical-align: middle; }
+  #grip-label, #lesson-goal, .controls .button-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  body[data-screen='guide'] .controls button { flex-basis: 0; min-block-size: var(--target); }
   .grip { gap: 0.5rem 1rem; }
-  .grip div { column-gap: 0.5rem; }
-  .grip div::before { inline-size: 2rem; block-size: 2rem; }
+  .grip div { column-gap: 0.45rem; }
+  .grip div::before { inline-size: 1.75rem; block-size: 1.75rem; }
   .grip dt { font-size: 0.8125rem; }
-  .grip dd { font-size: 1rem; }
+  .grip dd { font-size: 0.9375rem; }
 }
 
 /* Notebook: tudo do passo cabe na tela, sem rolar. */
@@ -635,6 +659,8 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
 @media (max-height: 30rem) and (min-width: 40rem) {
   body[data-screen='guide'] .stage { position: sticky; inset-block-start: 0; block-size: 100dvh; }
   body[data-screen='guide'] .camera { position: sticky; inset-block-start: 0.5rem; place-self: start; }
+  body[data-screen='guide'][data-tracking] .stage { margin-inline-start: 8.5rem; }
+  body[data-screen='guide'][data-tracking] .cube { inset-inline: -8%; }
   body[data-screen='guide'] .panel { gap: 0.4rem; align-content: start; }
   body[data-screen='guide'] .controls { position: sticky; inset-block-end: 0; z-index: 3; padding-block: 0.4rem; background: var(--black); }
   .controls button { min-block-size: var(--target); }
