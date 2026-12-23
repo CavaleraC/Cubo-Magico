@@ -48,6 +48,26 @@ describe('método de camadas', () => {
     expect(total / 1000).toBeLessThan(120)
   })
 
+  it('continua da etapa em que o cubo está, mesmo com a camada de baixo girada', () => {
+    for (const state of cubes(53, 150)) {
+      const steps = planSteps(solveLayers(state), { start: state })
+      for (let stage = 1; stage < STAGES.length; stage++) {
+        const cut = steps.findIndex((m) => m.lesson!.stage >= stage)
+        if (cut < 0) continue
+        const stopped = applyMoves(state, steps.slice(0, cut))
+        const rest = solveLayers(stopped)
+        expect(rest[0]!.lesson!.stage).toBeGreaterThanOrEqual(stage)
+        // Só a cruz e a primeira camada podem girar inteiras sem desmanchar outra coisa.
+        if (stage !== 2 && stage !== 3) continue
+        const turned = applyMoves(stopped, parseMoves(['D', 'D2', "D'"][cut % 3]!))
+        const [first, ...others] = solveLayers(turned)
+        expect(first).toMatchObject({ base: 'U', lesson: { stage: 1 } })
+        expect(others.every((m) => m.lesson!.stage >= stage)).toBe(true)
+        expect(isSolved(applyMoves(turned, planSteps([first!, ...others], { start: turned })))).toBe(true)
+      }
+    }
+  })
+
   it('mostra as fórmulas sempre escritas do mesmo jeito', () => {
     const used = new Set<string>()
     for (const [n, state] of cubes(52, 300).entries())
@@ -65,7 +85,10 @@ describe('método de camadas', () => {
   })
 
   it('cada etapa termina com o que ela promete, e nada antes se perde', () => {
-    const top = (s: string) => [7, 5, 1, 3].map((i) => s[i])
+    /** Cada meio branco é uma pétala em cima ou já está no lugar, na cruz. */
+    const ready = (s: string) => [7, 5, 1, 3].filter((i) => s[i] === 'U').length
+      + [[28, 25], [32, 16], [34, 52], [30, 43]].filter((edge) => isHome(s, edge)).length
+    const isHome = (s: string, stickers: readonly number[]) => stickers.every((i) => s[i] === s[Math.floor(i / 9) * 9 + 4])
     for (const state of cubes(53, 300)) {
       const steps = planSteps(solveLayers(state), { start: state })
       let held = state
@@ -75,11 +98,10 @@ describe('método de camadas', () => {
         const next = steps[i + 1]?.lesson?.stage ?? STAGES.length
         for (let s = reached.length; s < next; s++) reached.push(held)
       })
-      const isHome = (s: string, stickers: readonly number[]) => stickers.every((i) => s[i] === s[Math.floor(i / 9) * 9 + 4])
       const whiteCross = [28, 30, 32, 34, 25, 16, 43, 52]
       const firstLayer = [...whiteCross, 27, 29, 33, 35, 24, 26, 15, 17, 42, 44, 51, 53]
       const twoLayers = [...firstLayer, 21, 23, 12, 14, 39, 41, 48, 50]
-      if (steps[0]!.lesson!.stage === 0) expect(top(reached[0]!)).toEqual(['U', 'U', 'U', 'U'])
+      if (steps[0]!.lesson!.stage === 0) expect(ready(reached[0]!)).toBe(4)
       expect(isHome(reached[1]!, whiteCross)).toBe(true)
       expect(isHome(reached[2]!, firstLayer)).toBe(true)
       expect(isHome(reached[3]!, twoLayers)).toBe(true)

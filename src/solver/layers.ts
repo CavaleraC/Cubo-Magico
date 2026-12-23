@@ -29,6 +29,7 @@ function pieceAt(faces: readonly Face[]): number[] {
 const TOP_EDGES = SIDES.map((s) => pieceAt(['U', s]))
 const TOP_CORNERS = SIDES.map((s, i) => pieceAt(['U', s, side(i + 1)]))
 const BOTTOM_CORNERS = SIDES.map((s, i) => pieceAt(['D', s, side(i + 1)]))
+const BOTTOM_EDGES = SIDES.map((s) => pieceAt(['D', s]))
 const MIDDLE_EDGES = SIDES.map((s, i) => pieceAt([s, side(i + 1)]))
 
 const FORMULAS = {
@@ -139,10 +140,29 @@ function shortest(hands: Hands, options: readonly ((copy: Hands) => void)[]) {
 
 const isPetal = (hands: Hands, i: number) => hands.state[TOP_EDGES[i]![0]!] === WHITE
 
-/** Etapa 1: quatro meios brancos em volta do centro amarelo. */
+/** O meio branco da face `i` já está na cruz, embaixo e junto do centro da sua cor. */
+const isPlaced = (hands: Hands, i: number) => hands.fits(BOTTOM_EDGES[i]!)
+
+/**
+ * A cruz já está montada, mas a camada de baixo ficou girada: basta voltá-la,
+ * sem desmanchar o que a pessoa fez.
+ */
+function alignCross(hands: Hands) {
+  const turns = [1, 2, 3].find((n) => {
+    const turned = new Hands(applyMove(hands.state, { base: 'D', turns: n as Turns }))
+    return SIDES.every((_, i) => isPlaced(turned, i))
+  })
+  if (turns) hands.turn('D', turns, { stage: 1, text: 'A cruz branca já está montada. Gire a camada de baixo até os meios combinarem com os centros.' })
+}
+
+/**
+ * Etapa 1: meios brancos em volta do centro amarelo. Os que já estão no lugar,
+ * embaixo, ficam lá: quem chega com a cruz pronta passa direto por aqui.
+ */
 function daisy(hands: Hands) {
   repeat(() => {
-    if (SIDES.every((_, i) => isPetal(hands, i))) return false
+    const ready = SIDES.flatMap((_, i) => [isPetal(hands, i), isPlaced(hands, i)]).filter(Boolean).length
+    if (ready === 4) return false
     const options: ((copy: Hands) => void)[] = []
     const lessonFor = (color: Face): Lesson =>
       ({ stage: 0, text: `Leve o meio branco e ${name(color)} para junto do centro amarelo, com o branco para cima.` })
@@ -163,8 +183,8 @@ function daisy(hands: Hands) {
     SIDES.forEach((s, i) => {
       const [a, b] = hands.colors(MIDDLE_EDGES[i]!) as [Face, Face]
       if (a === WHITE || b === WHITE) options.push((h) => lift(h, i, lessonFor(a === WHITE ? b : a)))
-      const [down, front] = hands.colors(pieceAt(['D', s])) as [Face, Face]
-      if (down === WHITE) options.push((h) => { clear(h, i, lessonFor(front)); h.turn(s, 2, lessonFor(front)) })
+      const [down, front] = hands.colors(BOTTOM_EDGES[i]!) as [Face, Face]
+      if (down === WHITE && !isPlaced(hands, i)) options.push((h) => { clear(h, i, lessonFor(front)); h.turn(s, 2, lessonFor(front)) })
       if (front === WHITE) options.push((h) => { clear(h, i, lessonFor(down)); h.turn(s, 1, lessonFor(down)); lift(h, (i + 3) % 4, lessonFor(down)) })
       const [top, outer] = hands.colors(TOP_EDGES[i]!) as [Face, Face]
       if (outer === WHITE) options.push((h) => { h.turn(s, 1, lessonFor(top)); lift(h, i, lessonFor(top)) })
@@ -367,7 +387,7 @@ function merge(turns: readonly GuidedMove[]): GuidedMove[] {
 export function solveLayers(state: string): GuidedMove[] {
   if (isSolved(state)) return []
   const hands = new Hands(state)
-  for (const stage of [daisy, whiteCross, firstLayer, secondLayer, yellowCross, yellowFace, lastCorners, lastEdges]) stage(hands)
+  for (const stage of [alignCross, daisy, whiteCross, firstLayer, secondLayer, yellowCross, yellowFace, lastCorners, lastEdges]) stage(hands)
   if (!isSolved(hands.state)) throw new Error('O método de camadas devolveu uma solução incorreta.')
   return merge(hands.turns)
 }

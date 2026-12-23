@@ -38,7 +38,7 @@ Para experimentar sem um cubo, vá em **Mais opções → Usar embaralhamento si
 ## 🧩 Métodos
 
 - **Rápido:** cerca de 20 giros, com o algoritmo de duas fases de Kociemba.
-- **Camadas, para aprender:** cerca de 115 giros em 8 etapas explicadas. As etapas, as fórmulas e as posições são as do tutorial [Fórmulas Básicas](https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/), do CuboVelocidade.
+- **Camadas, para aprender:** cerca de 115 giros em 8 etapas explicadas. As etapas, as fórmulas e as posições são as do tutorial [Fórmulas Básicas](https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/), do CuboVelocidade. Se parte do cubo já estiver montada a partir do branco, o guia continua da etapa em que ela está.
 
 ## ⌨️ Atalhos
 
