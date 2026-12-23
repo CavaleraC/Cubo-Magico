@@ -27,6 +27,9 @@ const EDGE_LEVELS = [8, 15, 28] as const
 const MIN_CELL = 6
 /** Casas sob reflexo que uma face pode ter. */
 const MAX_GLARED = 4
+/** Variação de tom, em graus, que o ruído da câmera explica. Cada grau além dela exige divisões mais nítidas. */
+const NOISE_DRIFT = 2
+const SEAMS_PER_DRIFT = 0.15
 /** Quantas grades passam para o ajuste fino. */
 const FINALISTS = 6
 const MAX_TILT = Math.tan((32 * Math.PI) / 180)
@@ -310,9 +313,11 @@ export function continues(lattice: Lattice, last: Lattice, reach = 1.5) {
 }
 
 /** A imagem confirma um cubo nesta grade? Onde ele já estava, basta um pouco menos. */
-function convincing({ cells, glared, outline, weakest, seams, families }: Evidence, known: boolean) {
+function convincing({ cells, glared, drift, outline, weakest, seams, families }: Evidence, known: boolean) {
   // Meia face sobre o fundo claro parece um reflexo. Com uma cor só, nada mais desfaz a confusão.
   if (glared > (families > 1 ? MAX_GLARED : 1)) return false
+  // Uma roupa colorida também tem manchas de cor de adesivo, mas elas mudam aos poucos, sem divisões.
+  if (seams < (drift - NOISE_DRIFT) * SEAMS_PER_DRIFT) return false
   if (known) return cells >= 7 && outline > 0.5 && weakest > 0.2 && (families > 1 ? seams > 0.25 : outline > 0.65)
   return cells >= 8 && outline > 0.6 && weakest > 0.3 && seams > (families > 1 ? 0.35 : 0.5)
 }

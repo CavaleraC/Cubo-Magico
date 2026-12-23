@@ -483,6 +483,48 @@ describe('detector do cubo na imagem', () => {
       expect(detectFace(shoot(photo('UUUUUUUUU'), nothing, random), last)).toBeNull()
     }
   })
+  /** Camisa laranja que a luz leva do amarelo ao vermelho, com as cores medidas num caso real. */
+  const shirt = (random: Random) => {
+    const light: readonly Rgb[] = [[255, 215, 130], [255, 195, 110], [250, 125, 55], [222, 75, 28], [215, 65, 20], [215, 65, 20]]
+    const [middle, top, half, angle] = [between(random, 200, 440), between(random, 150, 260), between(random, 50, 190), between(random, 0, 6.28)]
+    const [reach, start] = [between(random, 60, 260), between(random, 0.1, 0.6)]
+    const skin: Rgb = random() < 0.5 ? [245, 242, 243] : [214, 160, 136]
+    const folds = [0, 1, 2].map(() => ({ angle: between(random, 0, 6.28), width: between(random, 25, 140), depth: between(random, 0.02, 0.18) }))
+    return (x: number, y: number): Rgb => {
+      const [dx, dy] = [x - middle, y - top]
+      if (Math.hypot(dx / 75, (dy + 110) / 105) < 1) return dy < -150 ? [38, 32, 30] : [205, 150, 125]
+      if (dy > 0 && Math.abs(dx) < half) {
+        let t = start + (dx * Math.cos(angle) + (dy - 60) * Math.sin(angle)) / reach
+        for (const f of folds) t += f.depth * Math.sin(((x * Math.cos(f.angle) + y * Math.sin(f.angle)) * 6.28) / f.width)
+        const at = Math.min(3.999, Math.max(0, t * 4))
+        const from = light[Math.floor(at)]!
+        const to = light[Math.floor(at) + 1]!
+        return from.map((v, k) => v + (to[k]! - v) * (at % 1)) as unknown as Rgb
+      }
+      if (dy > 15 && Math.abs(dx) < half + 70) return skin
+      if (Math.abs(dx) < 190) return (x % 6 < 3) === (y % 6 < 3) ? [42, 40, 45] : [95, 92, 100]
+      return room(x, y)
+    }
+  }
+  it('não confunde uma camisa laranja com o cubo', () => {
+    const random = seededRandom(38)
+    let fooled = 0
+    for (let i = 0; i < 60; i++) {
+      const pixels = shoot(photo('UUUUUUUUU'), { x: -999, y: 0, cell: 20, angle: 0, gap: 0, seam: [0, 0, 0], background: shirt(random), noise: 2 }, random)
+      const cell = between(random, 15, 50)
+      const last = { center: { x: between(random, 200, 440), y: between(random, 200, 300) }, right: { x: cell, y: 0 }, down: { x: 0, y: cell } }
+      if (detectFace(pixels)) fooled++
+      if (detectFace(pixels, last)) fooled++
+    }
+    expect(fooled).toBeLessThanOrEqual(4)
+  })
+  it('acha o cubo na frente de uma camisa laranja', () => {
+    const random = seededRandom(39)
+    const total = { certa: 0, errada: 0, perdida: 0 }
+    for (let i = 0; i < 60; i++) total[run(random, { background: shirt(random), gap: i % 2 ? 0.05 : 0 })]++
+    expect(total.certa, JSON.stringify(total)).toBeGreaterThanOrEqual(56)
+    expect(total.errada, JSON.stringify(total)).toBeLessThanOrEqual(1)
+  })
   it('o contorno não surge num quadro isolado, não pisca e some quando o cubo sai', () => {
     const lattice = (x: number) => ({ center: { x, y: 100 }, right: { x: 30, y: 0 }, down: { x: 0, y: 30 } })
     let seen: number | null = null
