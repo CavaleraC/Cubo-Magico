@@ -130,7 +130,7 @@ fullscreen.hidden = !document.fullscreenEnabled
 fullscreen.addEventListener('click', () =>
   void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()))
 document.addEventListener('fullscreenchange', () => {
-  fullscreen.textContent = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia'
+  element('fullscreen-label').textContent = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia'
 })
 
 scan.open()

@@ -21,7 +21,7 @@ Leitura em tempo real, cubo em 3D e um movimento por vez, com a câmera conferin
 
 Abra [cavalerac.github.io/Cubo-Magico](https://cavalerac.github.io/Cubo-Magico/) no computador ou no celular, toque em **Ligar a câmera** e mostre as seis faces do cubo, em qualquer ordem. Não precisa instalar nada.
 
-Para experimentar sem um cubo, vá em **Mais opções → Usar embaralhamento simulado**.
+Para experimentar sem um cubo, vá em **Ajustes → Usar embaralhamento simulado**.
 
 ## ✨ O que faz
 

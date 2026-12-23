@@ -54,19 +54,47 @@
           <button id="scan-capture" class="primary" hidden>Capturar</button>
           <button id="scan-review" hidden>Revisar as cores</button>
         </div>
-        <div class="options">
-          <label id="camera-choice" class="choice" hidden>Câmera <select id="camera-select"></select></label>
-          <label class="choice"><input id="camera-facing" type="checkbox" checked /> A câmera está de frente para mim</label>
-          <button id="fullscreen" class="quiet">Tela cheia</button>
-          <details>
-            <summary>Mais opções</summary>
-            <div class="options more">
-              <label class="choice"><input id="scan-fixed" type="checkbox" /> Usar grade fixa, com captura manual</label>
-              <button class="quiet" data-simulate>Usar embaralhamento simulado</button>
-              <button class="quiet" data-debug>Depuração</button>
-              <a class="quiet" href="./licencas-de-terceiros.txt">Licenças</a>
-            </div>
-          </details>
+        <div class="toolbar">
+          <button class="settings-open" popovertarget="settings">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9" /><circle cx="15" cy="7" r="3" /><circle cx="9" cy="17" r="3" /></svg>
+            Ajustes
+          </button>
+          <button id="fullscreen" class="quiet">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
+            <span id="fullscreen-label">Tela cheia</span>
+          </button>
+        </div>
+        <div id="settings" class="settings" popover role="dialog" aria-labelledby="settings-title">
+          <header>
+            <h2 id="settings-title">Ajustes</h2>
+            <button class="quiet settings-close" popovertarget="settings" popovertargetaction="hide" aria-label="Fechar ajustes">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
+          </header>
+          <div class="settings-group">
+            <label id="camera-choice" class="setting" hidden>
+              <span class="setting-name">Câmera</span>
+              <select id="camera-select"></select>
+            </label>
+            <label class="setting">
+              <span class="setting-name">Câmera de frente para mim</span>
+              <input id="camera-facing" type="checkbox" role="switch" aria-describedby="facing-hint" checked />
+              <span id="facing-hint" class="setting-hint">Mostra o vídeo como um espelho. Desligue se ela filma do seu lado do cubo.</span>
+            </label>
+            <label class="setting">
+              <span class="setting-name">Grade fixa</span>
+              <input id="scan-fixed" type="checkbox" role="switch" aria-describedby="fixed-hint" />
+              <span id="fixed-hint" class="setting-hint">Você encaixa a face na grade e toca em Capturar.</span>
+            </label>
+          </div>
+          <div class="settings-group">
+            <p id="simulate-hint" class="setting-hint">Sem um cubo por perto?</p>
+            <button data-simulate popovertarget="settings" popovertargetaction="hide" aria-describedby="simulate-hint">Usar embaralhamento simulado</button>
+          </div>
+          <footer>
+            <button class="quiet" data-debug popovertarget="settings" popovertargetaction="hide">Depuração</button>
+            <a class="quiet" href="./licencas-de-terceiros.txt">Licenças</a>
+          </footer>
         </div>
       </section>
 

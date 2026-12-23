@@ -203,12 +203,12 @@ button:disabled { color: var(--line); cursor: default; }
 .quiet, summary { background: none; color: var(--ash); }
 a.quiet { display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: 1rem; font-weight: 560; text-decoration: none; }
 /* Ajustes: separados do passo, menores e sem disputar atenção. */
-.options { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin-inline-start: -1rem; font-size: 0.9375rem; }
+.options { display: flex; flex-wrap: wrap; align-items: start; gap: 0 0.5rem; margin-inline-start: -1rem; font-size: 0.9375rem; }
 [data-panel='guide'] .options:not(#simulation) { position: relative; padding-block-start: 0.75rem; }
 [data-panel='guide'] .options:not(#simulation)::before { content: ''; position: absolute; inset: 0 0 auto 1rem; border-block-start: 1px solid var(--steel); }
 details { flex: 0 1 auto; }
 details[open] { flex-basis: 100%; }
-summary { inline-size: fit-content; line-height: 1.75rem; }
+summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .turns { display: grid; grid-template-columns: repeat(9, minmax(var(--target), 1fr)); gap: 0.25rem; padding: 0.25rem 0 0 1rem; }
 .turns button { padding: 0; }
 
@@ -239,6 +239,108 @@ select, input[type='number'] {
   background: var(--graphite);
   color: var(--chalk);
   font: inherit;
+}
+
+/* Barra da leitura: só o que se usa com o cubo na mão. As pontas alinham com os botões de cima. */
+.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; align-self: start; gap: 0.5rem; font-size: 0.9375rem; }
+.toolbar button { display: inline-flex; align-items: center; gap: 0.6rem; }
+.settings-open { border: 1px solid var(--steel); background: none; }
+.toolbar .quiet { margin-inline-end: -1rem; }
+.icon { flex: none; inline-size: 1.15rem; block-size: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Ajustes: o que muda a leitura vem primeiro, com explicação; o raramente usado fica no rodapé. */
+.settings { border: 1px solid var(--steel); border-radius: 1rem; background: var(--graphite); color: var(--chalk); }
+.settings header { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.5rem 0 1.25rem; }
+.settings h2 { color: var(--white); font-size: 1.0625rem; font-weight: 650; }
+.settings-close { display: grid; place-content: center; inline-size: var(--target); padding: 0; }
+.settings-group { display: grid; gap: 1.1rem; padding: 0.75rem 1.25rem 1.25rem; }
+.settings-group + .settings-group { gap: 0.5rem; padding-block-start: 1rem; border-block-start: 1px solid var(--steel); }
+.settings-group > button { background: var(--steel); }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.15rem 1.25rem; cursor: pointer; }
+.setting-name { font-weight: 560; }
+.setting-hint { color: var(--ash); font-size: 0.875rem; line-height: 1.4; }
+.setting select { max-inline-size: 11rem; }
+.settings footer { display: flex; justify-content: space-between; padding: 0.25rem; border-block-start: 1px solid var(--steel); font-size: 0.875rem; }
+.settings footer .quiet { font-weight: 500; }
+@media (hover: hover) and (pointer: fine) {
+  .settings-group > button:hover:not(:disabled) { background: #3d3d3d; }
+  a.quiet:hover { color: var(--chalk); }
+}
+
+/* Ligado e desligado diferem na posição, no preenchimento e na borda. */
+input[role='switch'] {
+  appearance: none;
+  display: grid;
+  align-items: center;
+  inline-size: 2.75rem;
+  block-size: 1.6rem;
+  padding: 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--black);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+[role='switch']::before {
+  content: '';
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
+  border-radius: 50%;
+  background: var(--ash);
+  transition: transform 160ms var(--ease-out), background-color 140ms ease;
+}
+[role='switch']:checked { border-color: var(--chalk); background: var(--chalk); }
+[role='switch']:checked::before { background: #000; transform: translateX(1.15rem); }
+
+/* Sem suporte a popover, os ajustes aparecem na própria página. */
+@supports not selector(:popover-open) { .settings-open, .settings-close { display: none !important; } }
+@supports selector(:popover-open) {
+  .settings {
+    position: fixed;
+    inset: auto var(--edge) 6rem auto;
+    inline-size: min(23rem, 100vw - 2 * var(--edge));
+    max-block-size: calc(100dvh - 2rem);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transform-origin: bottom left;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 130ms;
+    transition-timing-function: var(--ease-out);
+    transition-behavior: allow-discrete;
+  }
+  .settings:popover-open { opacity: 1; transition-duration: 180ms; }
+  @starting-style { .settings:popover-open { opacity: 0; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .settings { transform: scale(0.97); }
+    .settings:popover-open { transform: none; }
+    @starting-style { .settings:popover-open { transform: scale(0.97); } }
+  }
+  /* Preso ao botão, no lado do cubo 3D: o vídeo continua à vista enquanto se ajusta. */
+  @supports (position-area: block-start) {
+    @media (min-width: 48rem) {
+      .settings {
+        inset: auto;
+        margin-block: 0.5rem;
+        position-area: block-start span-inline-end;
+        position-try-fallbacks: flip-inline;
+      }
+    }
+  }
+  /* Celular em pé: uma folha embaixo, perto do polegar. */
+  @media (max-width: 47.99rem) {
+    .settings {
+      inset: auto 0 0;
+      inline-size: 100%;
+      max-block-size: 75dvh;
+      padding-block-end: env(safe-area-inset-bottom);
+      border-width: 1px 0 0;
+      border-radius: 1.25rem 1.25rem 0 0;
+      transform-origin: bottom;
+    }
+  }
 }
 
 /* Visor: o quadro inteiro da câmera. O escurecimento é apenas visual. */
@@ -376,6 +478,7 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
 @media (prefers-reduced-motion: reduce) {
   button { transition-property: background-color, opacity; }
   .bar i::after { transition: none; }
+  [role='switch']::before { transition: none; }
   button:active:not(:disabled) { transform: none; }
 }
 
@@ -428,10 +531,8 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
 }
 
 /* Com mouse, os ajustes podem ser mais baixos; no toque, ficam com 44 px. */
-@media (pointer: fine) and (min-width: 48rem) and (max-height: 54rem) { .options, .choice { --target: 2.25rem; } }
+@media (pointer: fine) and (min-width: 48rem) and (max-height: 54rem) { .options, .choice, .toolbar { --target: 2.25rem; } }
 @media (pointer: coarse) { select { min-block-size: var(--target); } }
-
-.options.more { padding-inline-start: 1rem; }
 
 /* A fita de giros não mostra barra de rolagem: a ponta esmaecida diz que há mais. */
 .ribbon {
@@ -447,6 +548,9 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
 @media (forced-colors: active) {
   .grip div::before, .faces li, .net button, .palette button { forced-color-adjust: none; }
   button, .bar i { border: 1px solid ButtonText; }
+  [role='switch']::before { forced-color-adjust: none; background: ButtonText; }
+  [role='switch']:checked { border-color: Highlight; }
+  [role='switch']:checked::before { background: Highlight; }
   .bar i::after { forced-color-adjust: none; background: Highlight; }
   .primary, .ribbon [aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
