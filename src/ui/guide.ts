@@ -155,6 +155,8 @@ export class GuideScreen implements FrameClient {
   /** A câmera ligou, caiu ou mudou de lado: os passos dependem do que ela enxerga. */
   changed() {
     this.since = performance.now()
+    this.reader.reset()
+    this.finder.reset()
     if (this.viewfinder.camera.active) this.replan()
     this.render()
   }

@@ -257,6 +257,22 @@ select, input[type='number'] {
 .optics > * { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
 .optics video { object-fit: cover; filter: brightness(0.75); }
 
+/* Trocar de câmera: no canto do vídeo, onde os aplicativos de câmera costumam deixar. */
+.flip {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+  display: grid;
+  place-content: center;
+  inline-size: var(--target);
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.7);
+  color: var(--white);
+}
+.flip svg { inline-size: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.camera:not([data-active]) .flip, body[data-screen='guide'] .flip, body:not([data-tracking]) .options [data-flip] { display: none; }
+
 /* No guia, o vídeo vira uma janela pequena no canto do cubo 3D. */
 body[data-screen='guide'] :is(.camera, .stage) { grid-area: 1 / 1; }
 body[data-screen='guide'] .camera {

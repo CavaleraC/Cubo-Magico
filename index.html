@@ -21,6 +21,9 @@
             <video id="video" playsinline muted></video>
             <canvas id="overlay" aria-hidden="true"></canvas>
           </div>
+          <button data-flip class="flip" aria-label="Trocar câmera" title="Trocar câmera" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5.5H4.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2H9M14 18.5h5.5a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2H15M7.5 3 10 5.5 7.5 8M16.5 16 14 18.5l2.5 2.5M9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0" /></svg>
+          </button>
           <div id="camera-off" class="camera-off">
             <button id="camera-start" class="primary">Ligar a câmera</button>
             <p id="camera-message" role="status"></p>
@@ -121,6 +124,7 @@
         <div class="options">
           <label class="choice">Método <select data-method><option value="curto">Rápido, cerca de 20 giros</option><option value="camadas">Camadas, para aprender</option></select></label>
           <label id="track-choice" class="choice"><input id="track" type="checkbox" checked /> Conferir com a câmera</label>
+          <button data-flip class="quiet" hidden>Trocar câmera</button>
           <button id="guide-scan" class="quiet">Escanear de novo</button>
           <p class="keys">No teclado: seta direita avança, esquerda volta, para baixo repete.</p>
         </div>

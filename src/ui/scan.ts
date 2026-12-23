@@ -65,6 +65,9 @@ export class ScanScreen implements FrameClient {
   /** O cubo 3D espelha junto com o vídeo, para os dois virarem para o mesmo lado. */
   changed() {
     this.app.setMirrored(this.app.cameraFacesUser)
+    // Outra câmera vê o cubo em outro lugar da imagem e com outras cores.
+    this.reader.reset()
+    this.finder.reset()
     if (this.viewfinder.camera.active) this.lastFound = performance.now()
     else setSignal(this.signal, this.status, ['', 'busy'])
     this.render()

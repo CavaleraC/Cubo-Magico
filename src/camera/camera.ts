@@ -23,6 +23,15 @@ export function friendlyLabels(labels: readonly string[]): string[] {
   })
 }
 
+export type Side = 'user' | 'environment'
+
+/** O outro lado do celular, ou nulo quando a câmera não diz onde fica, como as webcams. */
+export function oppositeSide(facingMode: string | undefined, label: string): Side | null {
+  const back = facingMode ? facingMode === 'environment' : BACK.test(label)
+  const front = facingMode ? facingMode === 'user' : FRONT.test(label)
+  return back ? 'user' : front ? 'environment' : null
+}
+
 /** Vídeo da câmera. As imagens ficam na memória da página: nada é gravado nem enviado. */
 export class Camera {
   private stream: MediaStream | null = null
@@ -50,7 +59,13 @@ export class Camera {
     return !BACK.test(track?.label ?? '')
   }
 
-  async start(deviceId?: string) {
+  get oppositeSide() {
+    const track = this.stream?.getVideoTracks()[0]
+    return track ? oppositeSide(track.getSettings().facingMode, track.label) : null
+  }
+
+  /** Liga uma câmera específica ou, sem ela, a do lado pedido. */
+  async start(deviceId?: string, side: Side = 'user') {
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error('Este endereço não permite usar a câmera. Abra o site por HTTPS ou por localhost.')
     const request = ++this.request
@@ -60,7 +75,7 @@ export class Camera {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'user' } }),
+          ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: side } }),
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },

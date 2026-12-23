@@ -51,7 +51,7 @@ Para experimentar sem um cubo, vá em **Mais opções → Usar embaralhamento si
 ## 💡 Dicas
 
 - **No computador:** use a webcam de frente para você.
-- **No celular:** apoie o aparelho em pé e use a câmera da frente, para ficar com as duas mãos livres.
+- **No celular:** apoie o aparelho em pé e use a câmera da frente, para ficar com as duas mãos livres. O botão no canto do vídeo troca para a traseira; no guia, ele fica nas opções.
 - **Reflexos:** se um adesivo parecer branco na imagem, incline um pouco o cubo.
 - **Giros escondidos:** a webcam não vê a face virada para você. Faça o giro e emende o próximo, ou toque em **Avançar**.
 

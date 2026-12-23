@@ -1,4 +1,4 @@
-import { Camera } from '../camera/camera'
+import { Camera, type Side } from '../camera/camera'
 import type { Move } from '../cube/moves'
 import { STICKER_COLORS } from '../render3d/model'
 import { guess, type ByFace } from '../vision/classify'
@@ -31,6 +31,7 @@ export class Viewfinder {
   /** Cores do último quadro lido, para as bolinhas não piscarem junto com uma falha curta. */
   private painted: readonly Sample[] = []
   private device = ''
+  private cameras: readonly string[] = []
   private readonly pane = element('camera')
   private readonly video = element<HTMLVideoElement>('video')
   private readonly overlay = element<HTMLCanvasElement>('overlay')
@@ -38,12 +39,14 @@ export class Viewfinder {
   private readonly offMessage = element('camera-message')
   private readonly startButton = element<HTMLButtonElement>('camera-start')
   private readonly select = element<HTMLSelectElement>('camera-select')
+  private readonly flipButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-flip]')]
   private readonly facing = element<HTMLInputElement>('camera-facing')
 
   constructor(private readonly app: App) {
     this.camera = new Camera(this.video, () => this.stop('A câmera foi desconectada.'))
     this.startButton.addEventListener('click', () => void this.start())
     this.select.addEventListener('change', () => void this.start(this.select.value))
+    for (const button of this.flipButtons) button.addEventListener('click', () => void this.flip())
     this.facing.addEventListener('change', () => { this.setFacing(this.facing.checked); this.client?.changed() })
     navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (this.camera.active) void this.listCameras() })
     document.addEventListener('visibilitychange', () => { 
@@ -55,14 +58,14 @@ export class Viewfinder {
   }
 
   /** Liga a câmera, por padrão a mesma da última vez. */
-  async start(deviceId = this.device) {
-    this.startButton.disabled = true
+  async start(deviceId = this.device, side?: Side) {
+    this.setBusy(true)
     this.failure = ''
     setText(this.offMessage, 'Ligando a câmera…')
     // Trocar de câmera pode trocar de lado; religar a mesma mantém a escolha da pessoa.
     const sameDevice = deviceId !== '' && deviceId === this.device
     try {
-      await this.camera.start(deviceId || undefined)
+      await this.camera.start(deviceId || undefined, side)
       if (!this.camera.active) return
       this.device = this.camera.deviceId
       this.setFacing(sameDevice ? this.facing.checked : this.camera.facesUser)
@@ -74,8 +77,25 @@ export class Viewfinder {
     } catch (error) {
       this.stop(error instanceof Error ? error.message : String(error))
     } finally {
-      this.startButton.disabled = false
+      this.setBusy(false)
     }
+  }
+
+  /** Passa para a câmera do outro lado do celular ou, entre webcams, para a próxima da lista. */
+  private async flip() {
+    // Se a troca anterior falhou, o botão religa a câmera que funcionava.
+    if (!this.camera.active) return this.start()
+    const from = this.device
+    const side = this.camera.oppositeSide
+    if (side) await this.start('', side)
+    // Sem outro lado, o navegador devolve a mesma câmera.
+    if (this.failure || (side && this.device !== from)) return
+    const next = this.cameras[(this.cameras.indexOf(from) + 1) % this.cameras.length]
+    if (next && next !== from) await this.start(next)
+  }
+
+  private setBusy(busy: boolean) {
+    for (const button of [this.startButton, ...this.flipButtons]) button.disabled = busy
   }
 
   stop(message = '') {
@@ -96,7 +116,9 @@ export class Viewfinder {
   private async listCameras() {
     const cameras = await this.camera.list()
     this.select.replaceChildren(...cameras.map(({ id, label }) => new Option(label, id, false, id === this.camera.deviceId)))
+    this.cameras = cameras.map(({ id }) => id)
     element('camera-choice').hidden = cameras.length < 2
+    for (const button of this.flipButtons) button.hidden = cameras.length < 2
   }
 
   /** De frente para a pessoa, o vídeo funciona como um espelho. */
