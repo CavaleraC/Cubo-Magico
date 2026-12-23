@@ -6,6 +6,8 @@
 
 Leitura em tempo real, cubo em 3D e um movimento por vez, com a câmera conferindo cada giro.
 
+### [▶️ Abrir o site](https://cavalerac.github.io/Cubo-Magico/)
+
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-3D-000000?logo=threedotjs&logoColor=white)
 ![Imagens só no aparelho](https://img.shields.io/badge/imagens-s%C3%B3%20no%20aparelho-2ea44f)
@@ -17,14 +19,7 @@ Leitura em tempo real, cubo em 3D e um movimento por vez, com a câmera conferin
 
 ## 🚀 Começar
 
-Com o Node 24 instalado:
-
-```
-npm install
-npm run dev
-```
-
-Abra http://localhost:5173 no Chrome, clique em **Ligar a câmera** e mostre as seis faces do cubo, em qualquer ordem.
+Abra [cavalerac.github.io/Cubo-Magico](https://cavalerac.github.io/Cubo-Magico/) no computador ou no celular, toque em **Ligar a câmera** e mostre as seis faces do cubo, em qualquer ordem. Não precisa instalar nada.
 
 Para experimentar sem um cubo, vá em **Mais opções → Usar embaralhamento simulado**.
 
@@ -61,7 +56,14 @@ Para experimentar sem um cubo, vá em **Mais opções → Usar embaralhamento si
 - **Giros escondidos:** a webcam não vê a face virada para você. Faça o giro e emende o próximo, ou toque em **Avançar**.
 
 <details>
-<summary><b>🛠️ Testar e publicar</b></summary>
+<summary><b>🛠️ Rodar no computador, testar e publicar</b></summary>
+
+Com o Node 24 instalado, baixe o projeto, rode os comandos abaixo e abra http://localhost:5173:
+
+```
+npm install
+npm run dev
+```
 
 | Comando | O que faz |
 |---|---|
