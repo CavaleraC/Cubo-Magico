@@ -138,8 +138,8 @@ export class CubeModel {
   private placeFrames() {
     this.frames.clear()
     if (this.slots.length === 0) return
-    // No meio de uma virada, as peças ainda estão, dentro do pivô, onde ela começou.
-    const state = this.turning && isRotation(this.turning.move) ? this.localState() : this.readState()
+    // No meio de um giro, as peças ainda estão, dentro do pivô, onde ele começou.
+    const state = this.localState()
     for (const index of this.slots.flatMap((slot) => slotStickers(state, slot))) {
       const { pos, normal } = STICKERS[index]!
       const frame = new Mesh(this.frameShape, this.frameMaterial)

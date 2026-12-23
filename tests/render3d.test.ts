@@ -34,6 +34,12 @@ describe('modelo 3D', () => {
       if (model.readState() !== state) throw new Error(`Divergiu no giro ${i}`)
     }
   })
+  it.each(ALL_MOVES)('marca o lugar de destino no meio de $base$turns', (move) => {
+    const model = new CubeModel(randomState(seededRandom(5)))
+    model.beginTurn(move)
+    model.setTurnProgress(0.4)
+    expect(() => model.setFocus([], ['FR', 'DFR'])).not.toThrow()
+  })
 })
 
 describe('reprodutor', () => {
