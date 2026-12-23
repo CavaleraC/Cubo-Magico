@@ -21,6 +21,7 @@ import { keepAwake } from './ui/awake'
 import { DebugPanel } from './ui/debug'
 import { element } from './ui/dom'
 import { GuideScreen } from './ui/guide'
+import { showBasics } from './ui/basics'
 import { ReviewScreen } from './ui/review'
 import { ScanScreen } from './ui/scan'
 import { Viewfinder } from './ui/viewfinder'
@@ -39,7 +40,7 @@ const player = new Player(model, {
   onStep: () => { if (app.screen === 'guide') guide?.render() },
   // Com a webcam, a seta de virar o cubo fica no vídeo: a do modelo apontaria para o lado oposto.
   onArrow: (move) => arrow.show(move && isRotation(move) && guide?.mirrored ? null : move, fromLeft),
-  waiting: () => app.screen === 'guide' && guide?.finding === true,
+  waiting: () => app.screen === 'guide' && guide?.waiting === true,
   onRewind: () => view?.dip(),
   onWake: () => view?.wake(),
   reducedMotion: () => reducedMotion.matches,
@@ -50,7 +51,7 @@ const app: App = {
   player,
   solver: new SolverClient(),
   session: new ScanSession(),
-  method: 'curto',
+  method: 'camadas',
   cameraFacesUser: true,
   screen: 'scan',
   setMirrored(mirrored) {
@@ -90,10 +91,13 @@ try {
 
 // A escolha do método aparece na revisão e no guia, sempre igual, e fica guardada no aparelho.
 const METHOD_KEY = 'metodo'
-const methodFields = [...document.querySelectorAll<HTMLSelectElement>('[data-method]')]
+const methodFields = [...document.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-method]')]
 function chooseMethod(method: Method) {
   app.method = method
-  for (const field of methodFields) field.value = method
+  for (const field of methodFields) {
+    if (field instanceof HTMLInputElement) field.checked = field.value === method
+    else field.value = method
+  }
 }
 try {
   const saved = localStorage.getItem(METHOD_KEY)
@@ -132,6 +136,8 @@ function simulate() {
 resetView.addEventListener('click', () => view?.resetView(!reducedMotion.matches))
 for (const button of document.querySelectorAll('[data-simulate]')) button.addEventListener('click', simulate)
 element('guide-scan').addEventListener('click', restart)
+
+for (const button of document.querySelectorAll('[data-basics]')) button.addEventListener('click', showBasics)
 
 const fullscreen = element<HTMLButtonElement>('fullscreen')
 fullscreen.hidden = !document.fullscreenEnabled

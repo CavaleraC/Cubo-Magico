@@ -110,8 +110,13 @@
           <div id="palette" class="palette" role="group" aria-label="Cores"></div>
           <button id="editor-rescan" class="quiet"></button>
         </div>
-        <label class="choice method">Método <select data-method><option value="curto">Rápido, calculado pelo computador</option><option value="camadas">Camadas, para aprender</option><option value="cfop">CFOP, para ganhar velocidade</option></select></label>
         <div class="controls two">
+          <fieldset class="purposes">
+            <legend class="label">O que você quer fazer?</legend>
+            <label class="purpose"><input type="radio" name="metodo" value="camadas" data-method /><span class="purpose-name">Aprender do zero</span><span class="purpose-hint">Método de camadas, em 8 etapas</span></label>
+            <label class="purpose"><input type="radio" name="metodo" value="cfop" data-method /><span class="purpose-name">Ficar rápido</span><span class="purpose-hint">Método CFOP, em 4 etapas</span></label>
+            <label class="purpose"><input type="radio" name="metodo" value="curto" data-method /><span class="purpose-name">Só resolver</span><span class="purpose-hint">Cerca de 20 giros, sem explicação</span></label>
+          </fieldset>
           <button id="review-restart">Escanear tudo de novo</button>
           <button id="review-solve" class="primary">Ver a solução</button>
         </div>
@@ -135,6 +140,11 @@
             <h2 id="lesson-goal" class="label">O que fazer</h2>
             <ol id="phases" class="phases" aria-label="Momentos da lição"></ol>
             <p id="lesson-text" class="lesson"></p>
+            <details id="why" class="why" hidden>
+              <summary>Por quê?</summary>
+              <p id="why-text" class="lesson"></p>
+            </details>
+            <button id="open-basics" class="basics-open" data-basics hidden>Ver peças e letras</button>
           </section>
           <section id="sequence" class="block">
             <h2 id="ribbon-label" class="label"></h2>
@@ -170,13 +180,14 @@
           <div class="settings-group">
             <label class="setting stacked">
               <span class="setting-name">Método</span>
-              <select data-method><option value="curto">Rápido, calculado pelo computador</option><option value="camadas">Camadas, para aprender</option><option value="cfop">CFOP, para ganhar velocidade</option></select>
+              <select data-method><option value="camadas">Aprender do zero: camadas</option><option value="cfop">Ficar rápido: CFOP</option><option value="curto">Só resolver: calculado pelo computador</option></select>
             </label>
             <label id="track-choice" class="setting">
               <span class="setting-name">Conferir com a câmera</span>
               <input id="track" type="checkbox" role="switch" aria-describedby="track-hint" checked />
               <span id="track-hint" class="setting-hint">Avança sozinho quando vê o giro. Desligado, use os botões.</span>
             </label>
+            <button data-basics>Ver peças e letras</button>
             <button data-flip hidden>Trocar câmera</button>
           </div>
           <p class="keys">No teclado: seta direita avança, esquerda volta, para baixo repete.</p>
@@ -190,6 +201,21 @@
         </div>
       </section>
     </main>
+
+    <dialog id="basics" class="basics" aria-labelledby="basics-title">
+      <header>
+        <h2 id="basics-title">Peças e letras</h2>
+        <form method="dialog"><button class="quiet settings-close" aria-label="Fechar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button></form>
+      </header>
+      <h3>As peças</h3>
+      <ul id="basics-pieces" class="basics-pieces"></ul>
+      <h3>As letras</h3>
+      <p>Cada letra é uma face, vista por quem segura o cubo. Sozinha, ela gira a face no sentido do relógio, como se você olhasse para essa face.</p>
+      <dl id="basics-letters" class="basics-letters"></dl>
+      <p>Virar o cubo não conta como giro: as peças continuam no mesmo lugar entre si.</p>
+    </dialog>
 
     <aside id="debug" class="debug" aria-label="Depuração" hidden>
       <h2>Depuração</h2>

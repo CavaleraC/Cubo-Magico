@@ -1,19 +1,97 @@
 import type { Face } from '../cube/geometry'
 import type { Move } from '../cube/moves'
-import type { Mark } from './focus'
+import { pieceKey, type Mark } from './focus'
 
 /** Como resolver: o caminho curto que o computador acha, ou um dos métodos que as pessoas usam. */
 export const METHODS = ['curto', 'camadas', 'cfop'] as const
 export type Method = (typeof METHODS)[number]
 
+/** Uma etapa do método, com o que a abertura dela conta. */
+export interface Stage {
+  readonly name: string
+  /** O que muda no cubo até o fim da etapa. */
+  readonly goal: string
+  /** Por que o método faz assim. */
+  readonly why: string
+  /** Dito ao terminar. */
+  readonly done: string
+  /** As peças de que a etapa cuida. */
+  readonly marks: readonly Mark[]
+}
+
+const SIDES = ['F', 'R', 'B', 'L'] as const
+/** Nas letras do estado, 'U' é o branco e 'D' é o amarelo. */
+const edges = (color: string): Mark[] => SIDES.map((s) => ({ piece: pieceKey([color, s]) }))
+const corners = (color: string): Mark[] => SIDES.map((s, i) => ({ piece: pieceKey([color, s, SIDES[(i + 1) % 4]!]) }))
+const middles: readonly Mark[] = SIDES.map((s, i) => ({ piece: pieceKey([s, SIDES[(i + 1) % 4]!]) }))
+
 /** As etapas de cada método. O caminho curto não tem. */
-export const STAGES: Readonly<Record<Method, readonly string[]>> = {
+export const STAGES: Readonly<Record<Method, readonly Stage[]>> = {
   curto: [],
   camadas: [
-    'preparar a cruz', 'finalizar a cruz', 'primeira camada', 'segunda camada',
-    'cruz amarela', 'face amarela', 'finalizar as quinas', 'finalizar os meios',
+    {
+      name: 'preparar a cruz', done: 'Os meios brancos estão prontos para descer.', marks: edges('U'),
+      goal: 'Vamos juntar os quatro meios brancos em volta do centro amarelo, como uma flor.',
+      why: 'Em cima há espaço para juntar os meios sem desmanchar nada. Depois, cada um desce direto para o lugar certo.',
+    },
+    {
+      name: 'finalizar a cruz', done: 'A cruz branca está pronta.', marks: edges('U'),
+      goal: 'Cada meio branco vai descer para junto do centro branco, do lado da cor dele.',
+      why: 'Um meio só está no lugar quando as duas cores dele combinam com os centros. Por isso a cor do lado é alinhada antes de descer.',
+    },
+    {
+      name: 'primeira camada', done: 'A primeira camada está pronta.', marks: corners('U'),
+      goal: 'As quatro quinas brancas vão descer e completar a camada de baixo.',
+      why: 'A fórmula abre espaço, encaixa a quina e devolve o que tirou do lugar. A cruz se desmancha no meio do caminho e volta no fim.',
+    },
+    {
+      name: 'segunda camada', done: 'Duas camadas estão prontas.', marks: middles,
+      goal: 'Quatro meios sem amarelo vão completar a camada do meio.',
+      why: 'Os meios com amarelo são da última camada e ficam para depois. A fórmula junta o meio com uma quina branca e encaixa os dois de uma vez.',
+    },
+    {
+      name: 'cruz amarela', done: 'A cruz amarela está pronta.', marks: edges('D'),
+      goal: 'Os quatro meios de cima vão ficar com o amarelo para cima. As quinas ainda não importam.',
+      why: 'Uma só fórmula leva do ponto ao L, do L à linha e da linha à cruz. O desenho diz quantas vezes ela ainda é necessária.',
+    },
+    {
+      name: 'face amarela', done: 'A face amarela está pronta.', marks: corners('D'),
+      goal: 'As quinas de cima também vão ficar com o amarelo para cima.',
+      why: 'A fórmula vira três quinas e deixa uma parada. Por isso ela pode precisar ser repetida, com o cubo em outra posição.',
+    },
+    {
+      name: 'finalizar as quinas', done: 'As quinas estão no lugar.', marks: corners('D'),
+      goal: 'A face amarela está certa, mas falta combinar os lados. Começamos pelas quinas.',
+      why: 'Duas quinas da mesma cor no mesmo lado já estão na ordem entre si. Esse par mostra por onde segurar o cubo.',
+    },
+    {
+      name: 'finalizar os meios', done: 'O cubo está pronto.', marks: edges('D'),
+      goal: 'Só faltam os meios de cima. Eles trocam de lugar entre si, e o cubo fica pronto.',
+      why: 'A fórmula troca três meios e deixa um parado. Por isso a face que já está pronta fica para trás.',
+    },
   ],
-  cfop: ['cruz branca', 'pares, F2L', 'face amarela, OLL', 'última camada, PLL'],
+  cfop: [
+    {
+      name: 'cruz branca', done: 'A cruz branca está pronta.', marks: edges('U'),
+      goal: 'Os quatro meios brancos vão direto para baixo, cada um do lado da cor dele.',
+      why: 'Com a cruz já embaixo, não é preciso virar o cubo de cabeça para baixo depois. Com treino, dá para planejar todos os giros antes de começar.',
+    },
+    {
+      name: 'pares, F2L', done: 'Duas camadas estão prontas.', marks: [...corners('U'), ...middles],
+      goal: 'Cada quina branca vai entrar junto com o meio que fica acima dela. São quatro pares.',
+      why: 'No método de camadas, a quina e o meio entram separados. Aqui uma fórmula curta encaixa os dois de uma vez.',
+    },
+    {
+      name: 'face amarela, OLL', done: 'A face amarela está pronta.', marks: [...edges('D'), ...corners('D')],
+      goal: 'Uma só fórmula vai deixar a face de cima toda amarela.',
+      why: 'São 57 desenhos possíveis, cada um com a sua fórmula. O que se treina é reconhecer o desenho.',
+    },
+    {
+      name: 'última camada, PLL', done: 'O cubo está pronto.', marks: [...edges('D'), ...corners('D')],
+      goal: 'Uma só fórmula vai levar as peças de cima para o lugar, e o cubo fica pronto.',
+      why: 'São 21 casos. As cores dos lados mostram quais peças já combinam entre si e quais precisam trocar.',
+    },
+  ],
 }
 
 /** A lição em momentos: encontrar a peça ou o desenho, posicionar o cubo e fazer a fórmula. */
@@ -28,8 +106,8 @@ export interface Visual {
   /** O que a fórmula faz. Sem fórmula, a lição acaba ao posicionar. */
   readonly formula?: string
   readonly marks: readonly Mark[]
-  /** O lugar para onde a peça vai. */
-  readonly slot?: string
+  /** Os lugares para onde as peças vão. */
+  readonly slots?: readonly string[]
 }
 
 /** Uma lição: um objetivo pequeno, como encaixar uma peça. */

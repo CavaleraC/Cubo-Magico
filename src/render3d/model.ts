@@ -57,7 +57,7 @@ export class CubeModel {
   private readonly pivot = new Group()
   private readonly pieces: Piece[] = []
   private marks: readonly Mark[] | null = null
-  private slot: string | null = null
+  private slots: readonly string[] = []
   /** Molduras no lugar de destino. Ficam no lugar enquanto as camadas giram; só o acompanham quando o cubo inteiro vira. */
   private readonly frames = new Group()
   private readonly frameShape = frameShape()
@@ -115,10 +115,10 @@ export class CubeModel {
     this.placeFrames()
   }
 
-  /** Destaca peças e marca o lugar para onde vão. Sem `marks`, o cubo todo fica com as cores normais. */
-  setFocus(marks: readonly Mark[] | null, slot: string | null = null) {
+  /** Destaca peças e marca os lugares para onde vão. Sem `marks`, o cubo todo fica com as cores normais. */
+  setFocus(marks: readonly Mark[] | null, slots: readonly string[] = []) {
     this.marks = marks
-    this.slot = slot
+    this.slots = slots
     this.paint()
     this.placeFrames()
   }
@@ -137,10 +137,10 @@ export class CubeModel {
 
   private placeFrames() {
     this.frames.clear()
-    if (!this.slot) return
+    if (this.slots.length === 0) return
     // No meio de uma virada, as peças ainda estão, dentro do pivô, onde ela começou.
     const state = this.turning && isRotation(this.turning.move) ? this.localState() : this.readState()
-    for (const index of slotStickers(state, this.slot)) {
+    for (const index of this.slots.flatMap((slot) => slotStickers(state, slot))) {
       const { pos, normal } = STICKERS[index]!
       const frame = new Mesh(this.frameShape, this.frameMaterial)
       const out = new Vector3(...normal)

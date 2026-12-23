@@ -226,7 +226,35 @@ summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .phases button::after { content: ''; position: absolute; inset: -0.6rem; }
 @media (hover: hover) and (pointer: fine) { .phases button:hover:not(:disabled) { background: none; color: var(--white); } }
 #scan-detail { margin-block-end: 1rem; }
-.method { margin-inline-start: -1rem; }
+.why summary { min-block-size: 0; padding: 0.35rem 0; line-height: 1.4; color: var(--ash); font-size: 0.9375rem; }
+.why p { padding-block-end: 0.35rem; }
+.basics-open { margin-block-start: 0.75rem; }
+
+/* A escolha que muda todo o resto: três caminhos lado a lado, com o mesmo peso. */
+.purposes { flex: 1 0 100%; margin-block-end: 0.25rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; min-inline-size: 0; margin-inline: 0; padding: 0; border: 0; }
+.purposes legend { margin-block-end: 0.4rem; padding: 0; }
+.purpose { position: relative; display: grid; align-content: start; gap: 0.1rem; padding: 0.7rem 0.9rem; border: 1px solid var(--steel); border-radius: 0.7rem; cursor: pointer; }
+.purpose input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.purpose-name { font-weight: 650; }
+.purpose-hint { color: var(--ash); font-size: 0.875rem; line-height: 1.35; }
+.purpose:has(:checked) { border-color: var(--chalk); background: var(--graphite); box-shadow: inset 0 0 0 1px var(--chalk); }
+.purpose:has(:checked) .purpose-name { color: var(--white); }
+.purpose:has(:focus-visible) { outline: 2px solid var(--chalk); outline-offset: 3px; }
+
+.basics { inline-size: min(34rem, 100vw - 2rem); max-block-size: calc(100dvh - 2rem); padding: 0 1.25rem 1.25rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--steel); border-radius: 1rem; background: var(--graphite); color: var(--chalk); }
+.basics::backdrop { background: rgb(0 0 0 / 0.7); }
+.basics header { position: sticky; inset-block-start: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin-inline-end: -0.75rem; padding-block: 0.5rem; background: var(--graphite); }
+.basics h2 { color: var(--white); font-size: 1.25rem; font-weight: 650; }
+.basics h3 { margin: 1.1rem 0 0.5rem; color: var(--white); font-size: 1.0625rem; font-weight: 650; }
+.basics-pieces { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.basics-pieces li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1rem; }
+.basics strong { color: var(--white); }
+.mini-face { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 2px; inline-size: 3.5rem; aspect-ratio: 1; }
+.mini-face i { border-radius: 22%; background: #3d3d3d; }
+.mini-face [data-on] { background: #d8b400; }
+.basics-letters { display: grid; gap: 0.35rem; margin-block: 0.75rem; }
+.basics-letters div { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: 0.75rem; }
+.basics-letters dt { color: var(--white); font-family: 'Anybody Variable', sans-serif; font-weight: 640; }
 /* A sequência para decorar, separada dos giros que só preparam. */
 .ribbon .formula { text-decoration: underline 2px; text-underline-offset: 0.35em; }
 /* Com uma lição na tela, há mais para ler: a instrução cede um pouco de espaço. */
@@ -268,7 +296,6 @@ select, input[type='number'] {
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.15rem 1.25rem; cursor: pointer; }
 .setting-name { font-weight: 560; }
 .setting-hint { color: var(--ash); font-size: 0.875rem; line-height: 1.4; }
-.setting select { max-inline-size: 11rem; }
 .setting.stacked { grid-template-columns: minmax(0, 1fr); row-gap: 0.4rem; }
 .setting.stacked select { max-inline-size: none; }
 .settings footer { display: flex; justify-content: space-between; padding: 0.25rem; border-block-start: 1px solid var(--steel); font-size: 0.875rem; }
@@ -507,6 +534,11 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
   body[data-screen='scan'] .instruction { min-block-size: 2lh; margin-block: 0 0.25rem; font-size: 1.45rem; }
   body[data-screen='scan'] .step { line-height: 1.35; }
   .controls button { font-size: 0.95rem; }
+  /* Só os nomes: a escolha cabe junto dos botões, sempre à vista. */
+  .purposes { gap: 0.4rem; }
+  .purpose { align-content: center; min-block-size: var(--target); padding: 0.35rem 0.4rem; text-align: center; }
+  .purpose-name { font-size: 0.9rem; line-height: 1.2; }
+  .purpose-hint { display: none; }
   body[data-screen='guide'] .camera { --width: 5.25rem; block-size: min(var(--width) / var(--aspect), 7rem); margin: max(0.75rem, env(safe-area-inset-top)) 0.75rem; place-self: start end; place-items: start end; }
   body[data-screen='guide'] .panel { gap: 0.75rem; padding-block-start: 0; }
   .block, .hold, .progress { margin-block-end: 0.8rem; }
@@ -524,7 +556,7 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
   .block, .hold, .progress { margin-block-end: 0.8rem; }
   .instruction { margin-block-end: 0.8rem; }
   .signal { padding-block: 0.5rem; }
-  .net { max-inline-size: min(27rem, 52dvh); }
+  .net { max-inline-size: min(27rem, 43dvh); }
 }
 
 /* Celular deitado, no guia: o texto rola; o cubo, o vídeo e os botões ficam. */
@@ -553,7 +585,7 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
 }
 
 /* Os botões fixos embaixo não podem cobrir o item em foco. */
-@media (max-width: 47.99rem), (max-height: 30rem) { html { scroll-padding-block-end: 5.5rem; } }
+@media (max-width: 47.99rem), (max-height: 30rem) { html { scroll-padding-block-end: 5.5rem; } html:has([data-screen='review']) { scroll-padding-block-end: 11rem; } }
 
 /* Alto contraste do sistema: fundos somem, então o estado passa para bordas e as cores do cubo ficam. */
 @media (forced-colors: active) {

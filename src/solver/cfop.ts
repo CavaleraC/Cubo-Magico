@@ -1,7 +1,8 @@
 import { centerIndex, type Face } from '../cube/geometry'
 import { FACE_TURNS, applyMove, applyMoves, invertMoves, isRotation, parseMoves, type Move, type Turns } from '../cube/moves'
 import { SOLVED, isSolved } from '../cube/state'
-import type { GuidedMove, Lesson } from '../guide/lesson'
+import { pieceKey } from '../guide/focus'
+import { visualLesson, type GuidedMove, type Lesson } from '../guide/lesson'
 import { F2L, OLL, PLL, type Hand } from './formulas'
 import {
   BOTTOM_CORNERS, BOTTOM_EDGES, Hands, MIDDLE_EDGES, SIDES, TOP_CORNERS, TOP_EDGES, WHITE, YELLOW, effort, merge, name, shortest,
@@ -108,12 +109,17 @@ function cross(hands: Hands) {
   }
   const { moves } = best(start, 0)
   const aligned = moves.length === 1 && moves[0]!.base === 'D'
-  const lesson: Lesson = {
-    stage: 0,
-    text: aligned
-      ? 'A cruz branca já está montada. Gire a camada de baixo até os meios combinarem com os centros.'
-      : `Monte a cruz branca direto embaixo, com cada meio junto do centro da cor dele. ${moves.length === 1 ? 'Basta um giro' : `São ${moves.length} giros`}, sem fórmula: repare no caminho de cada meio branco.`,
-  }
+  const slots = SIDES.map((face) => pieceKey([WHITE, hands.center(face)]))
+  const lesson = visualLesson(0, {
+    goal: 'Monte a cruz branca',
+    find: 'Encontre os quatro meios brancos',
+    seen: aligned ? 'Eles já formam a cruz, mas a camada de baixo está girada.' : 'São as peças de duas cores em que uma é o branco.',
+    place: aligned
+      ? 'Gire a camada de baixo até os meios combinarem com os centros.'
+      : `Leve cada um para baixo, junto do centro da cor dele. ${moves.length === 1 ? 'Basta um giro' : `São ${moves.length} giros`}, sem fórmula: repare no caminho de cada meio.`,
+    marks: slots.map((piece) => ({ piece })),
+    slots,
+  })
   for (const { base, turns } of moves) hands.turn(base as Face, turns, lesson)
 }
 
@@ -171,20 +177,32 @@ function pairOptions(hands: Hands): Option[] {
     const found = PAIR_CASES[hand].get(pairSpots(view, hand).join())
     if (!found) return []
     const pair = name(view.center('F'), view.center(beside(hand)))
-    const lesson: Lesson = {
-      stage: 1,
-      text: `Par ${pair}, que entra na frente, à ${hand}. Deixe assim: ${describePair(view, hand)}. Faça a fórmula sublinhada (caso ${found.number} do F2L).`,
-    }
+    const pieces = [[WHITE, view.center('F'), view.center(beside(hand))], [view.center('F'), view.center(beside(hand))]].map(pieceKey)
+    const lesson = visualLesson(1, {
+      goal: `Encaixe o par ${pair}`,
+      find: `Encontre o par ${pair}`,
+      place: `O par entra na frente, à ${hand}. Deixe assim: ${describePair(view, hand)}.`,
+      formula: `É o caso ${found.number} do F2L. A fórmula junta as duas peças e as encaixa nos lugares marcados.`,
+      marks: pieces.map((piece) => ({ piece })),
+      slots: pieces,
+    })
     return [(h) => { hold(h, i, hand); h.formula(found.formula, lesson, setup) }]
   }))))
 }
 
 /** Tira de um lugar as peças de outro par, com o começo das fórmulas mais simples. */
 const releaseOptions = (hands: Hands): Option[] => SIDES.flatMap((_, i) => (paired(hands, i) ? [] : HANDS.flatMap((hand) => [0, 1, 2, 3].map((setup): Option => {
-  const lesson: Lesson = {
-    stage: 1,
-    text: `Nenhum par pode entrar ainda: há peças presas no lugar de outras. Tire as que estão na frente, à ${hand}, com a fórmula sublinhada.`,
-  }
+  const view = new Hands(hands.state)
+  hold(view, i, hand)
+  const place = hand === 'direita' ? 0 : 3
+  const lesson = visualLesson(1, {
+    goal: 'Solte as peças presas',
+    find: 'Encontre as peças presas',
+    seen: 'Nenhum par pode entrar ainda: há peças no lugar de outras.',
+    place: `Segure o cubo com as peças em destaque na frente, à ${hand}.`,
+    formula: 'Tire-as de lá com esta fórmula. Depois cada uma entra com o par dela.',
+    marks: [BOTTOM_CORNERS[place]!, MIDDLE_EDGES[place]!].map((stickers) => ({ piece: pieceKey(view.colors(stickers)) })),
+  })
   return (h) => { hold(h, i, hand); h.formula(F2L[hand === 'direita' ? 0 : 1]![0], lesson, setup) }
 }))))
 
@@ -272,12 +290,25 @@ function lastLayerOptions(hands: Hands, find: (view: Hands) => LastLayerCase | u
 /** PLL e o ajuste final da camada de cima. */
 function permute(hands: Hands) {
   const align = (h: Hands) => {
+    const marks = TOP_CORNERS.map((stickers) => ({ piece: pieceKey(h.colors(stickers)) }))
     const corner = h.state[TOP_CORNERS[0]![1]!]
-    h.turn('U', -SIDES.findIndex((s) => h.center(s) === corner), { stage: 3, text: 'Gire a camada de cima até as cores combinarem com os centros.' })
+    h.turn('U', -SIDES.findIndex((s) => h.center(s) === corner), visualLesson(3, {
+      goal: 'Alinhe a camada de cima',
+      find: 'Olhe a camada de cima',
+      seen: 'As peças já estão na ordem certa.',
+      place: 'Gire a camada de cima até as cores combinarem com os centros.',
+      marks,
+    }))
   }
   if (permutation(hands) === PERMUTED) { align(hands); return }
-  const options = lastLayerOptions(hands, (view) => PLL_CASES.get(permutation(view)), (found) => ({
-    stage: 3, text: `PLL ${found.number}, caso ${found.name}. ${moving(found)}. Faça a fórmula sublinhada.`,
+  const options = lastLayerOptions(hands, (view) => PLL_CASES.get(permutation(view)), (found, view) => visualLesson(3, {
+    goal: 'Leve as últimas peças para o lugar',
+    find: 'Olhe as cores dos lados, em cima',
+    seen: `PLL ${found.number}, caso ${found.name}. ${moving(found)}.`,
+    place: 'Deixe o cubo como na tela: a fórmula depende do lado que fica na frente.',
+    formula: 'A fórmula troca as peças em destaque de lugar, sem mexer no que já está pronto.',
+    marks: [...TOP_CORNERS, ...TOP_EDGES].filter((stickers) => stickers.some((i) => found.state[i] !== READY[i]))
+      .map((stickers) => ({ piece: pieceKey(view.colors(stickers)) })),
   }))
   shortest(hands, options.map((option) => (h) => { option(h); align(h) }), cost)
 }
@@ -285,8 +316,13 @@ function permute(hands: Hands) {
 /** OLL seguido do PLL: a forma de segurar no primeiro muda o que falta no segundo. */
 function lastLayer(hands: Hands) {
   if (orientation(hands.state) === orientation(READY)) { permute(hands); return }
-  const options = lastLayerOptions(hands, (view) => OLL_CASES.get(orientation(view.state)), (found, view) => ({
-    stage: 2, text: `OLL ${found.number}, caso ${found.name}. ${drawing(view.state)}. A fórmula sublinhada deixa a face de cima toda amarela.`,
+  const options = lastLayerOptions(hands, (view) => OLL_CASES.get(orientation(view.state)), (found, view) => visualLesson(2, {
+    goal: 'Deixe a face de cima toda amarela',
+    find: 'Olhe o desenho amarelo em cima',
+    seen: `OLL ${found.number}, caso ${found.name}.`,
+    place: `Deixe o desenho como na tela. ${drawing(view.state)}.`,
+    formula: 'Esta fórmula vira de uma vez todas as peças que faltam.',
+    marks: [...TOP_CORNERS, ...TOP_EDGES].map((stickers) => ({ piece: pieceKey(view.colors(stickers)), color: YELLOW })),
   }))
   shortest(hands, options.map((option) => (h) => { option(h); permute(h) }), cost)
 }

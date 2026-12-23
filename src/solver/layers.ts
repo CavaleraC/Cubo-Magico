@@ -88,7 +88,7 @@ function daisy(hands: Hands) {
         find: `Encontre o meio branco e ${name(color)}`,
         place: 'Leve-o para junto do centro amarelo, no lugar marcado, com o branco para cima.',
         marks: [{ piece }],
-        slot: pieceKey([YELLOW, trial.center(end)]),
+        slots: [pieceKey([YELLOW, trial.center(end)])],
       }))
     })
     /** Gira a camada de cima até não haver pétala sobre a face `i`, para não desmanchá-la. */
@@ -133,7 +133,7 @@ function whiteCross(hands: Hands) {
         find: `Encontre o meio branco e ${name(color)}`,
         place: `Alinhe o ${name(color)} do meio com o centro ${name(color)} e gire essa face meia-volta: o branco desce para o lugar marcado.`,
         marks: [{ piece }],
-        slot: piece,
+        slots: [piece],
       })
       h.turn('U', i - home, lesson)
       h.turn(side(home), 2, lesson)
@@ -159,7 +159,7 @@ function firstLayer(hands: Hands) {
           place: `Deixe-a em cima do lugar marcado, na frente, à ${hand}.`,
           formula: `Com o branco para ${white}, esta fórmula encaixa a quina entre os centros ${sides}.`,
           marks: [{ piece }],
-          slot: piece,
+          slots: [piece],
         })
         // As cores estão na ordem cima, face `i`, face `i + 1`.
         const left = colors[1] === WHITE
@@ -205,7 +205,7 @@ function secondLayer(hands: Hands) {
           place: `Alinhe-o em cima do centro ${name(outer)}, de frente para você.`,
           formula: `Ele vai para a ${toRight ? 'direita' : 'esquerda'}, no lugar marcado, junto do centro ${name(top)}.`,
           marks: [{ piece }],
-          slot: piece,
+          slots: [piece],
         })
         h.formula(FORMULAS[toRight ? 'middleRight' : 'middleLeft'], lesson, i - home)
       }]
@@ -352,7 +352,7 @@ function lastEdges(hands: Hands) {
       place: 'Segure com a face pronta para trás.',
       formula: `O meio ${color}, à sua frente, precisa ir para a ${clockwise ? 'esquerda' : 'direita'}: esta fórmula leva os três de uma vez.`,
       marks: [{ piece }],
-      slot: piece,
+      slots: [piece],
     }))
   }
   if (SIDES.some((_, i) => fits(hands, i))) finish(hands)

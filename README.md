@@ -32,14 +32,15 @@ Para experimentar sem um cubo, vá em **Ajustes → Usar embaralhamento simulado
 | ✅ **Revisão** | Mostra o cubo planificado, permite corrigir adesivos e avisa quando o cubo lido é impossível |
 | 🧠 **Solução** | Método rápido, por camadas ou CFOP, calculado em segundo plano para não travar a tela |
 | 🧭 **Guia** | Cubo em 3D com seta, instrução em português, como segurar e quanto falta |
+| 🎓 **Lições** | Cada etapa abre com o objetivo e o porquê; o cubo destaca a peça a procurar e o lugar para onde ela vai |
 | 👁️ **Conferência** | A câmera acompanha os giros, avança sozinha e refaz os passos quando um giro sai errado; se a tela e o cubo se separarem, relê as faces ali mesmo |
 | 🔒 **Privacidade** | As imagens são lidas na memória do aparelho e nunca são gravadas nem enviadas; a versão compilada bloqueia conexões com outros endereços |
 
 ## 🧩 Métodos
 
-- **Rápido:** cerca de 20 giros, com o algoritmo de duas fases de Kociemba. É um caminho de computador: serve para resolver, não para aprender.
-- **Camadas, para aprender:** cerca de 115 giros em 8 etapas explicadas. As etapas, as fórmulas e as posições são as do tutorial [Fórmulas Básicas](https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/), do CuboVelocidade. Se parte do cubo já estiver montada a partir do branco, o guia continua da etapa em que ela está.
-- **CFOP, para ganhar velocidade:** cerca de 62 giros em 4 etapas: cruz direto embaixo, pares (F2L), face amarela (OLL) e última camada (PLL). Traz os 41 casos de F2L, 57 de OLL e 21 de PLL, com as fórmulas e a numeração do tutorial [Método Avançado](https://cubovelocidade.com.br/tutorial/cubo-magico-3x3x3-metodo-avancado-fridrich-cfop/), do CuboVelocidade. Também continua da etapa em que o cubo está.
+- **Só resolver:** cerca de 20 giros, com o algoritmo de duas fases de Kociemba. É um caminho de computador: serve para resolver, não para aprender.
+- **Aprender do zero, por camadas:** cerca de 115 giros em 8 etapas explicadas. As etapas, as fórmulas e as posições são as do tutorial [Fórmulas Básicas](https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/), do CuboVelocidade. Se parte do cubo já estiver montada a partir do branco, o guia continua da etapa em que ela está.
+- **Ficar rápido, com CFOP:** cerca de 62 giros em 4 etapas: cruz direto embaixo, pares (F2L), face amarela (OLL) e última camada (PLL). Traz os 41 casos de F2L, 57 de OLL e 21 de PLL, com as fórmulas e a numeração do tutorial [Método Avançado](https://cubovelocidade.com.br/tutorial/cubo-magico-3x3x3-metodo-avancado-fridrich-cfop/), do CuboVelocidade. Também continua da etapa em que o cubo está.
 
 ## ⌨️ Atalhos
 

@@ -167,15 +167,15 @@ describe('método de camadas', () => {
       for (const [n, group] of all.entries()) {
         const { visual, text } = group[0]!.lesson!
         expect(visual).toBeDefined()
-        const { marks, slot, formula } = visual!
+        const { marks, slots, formula } = visual!
         const start = markedStickers(held, marks)
         expect(start.length).toBeGreaterThanOrEqual(marks.length)
         expect(group.some((m) => m.formula)).toBe(formula !== undefined)
         const before = applyMoves(held, group.slice(0, group.findIndex((m) => m.formula)))
         held = applyMoves(held, group)
-        if (slot) {
+        if (slots) {
           const pieces = markedStickers(held, marks)
-          if ([...pieces].sort().join() !== [...slotStickers(held, slot)].sort().join()) throw new Error(`Não chegou ao lugar: ${text}`)
+          if ([...pieces].sort().join() !== slots.flatMap((slot) => slotStickers(held, slot)).sort().join()) throw new Error(`Não chegou ao lugar: ${text}`)
         }
         // O que o texto promete sobre a fórmula.
         if (text.includes('o ponto em um L')) expect(yellowUp(held).length === 2 && !(held[1] === held[7] || held[3] === held[5])).toBe(true)
@@ -186,7 +186,7 @@ describe('método de camadas', () => {
         if (text.includes('fica com o par')) expect(paired).toBe(1)
         if (text.includes('uma face fica pronta')) expect(before).not.toBe(held)
         // Uma lição por peça: a mesma busca não aparece duas vezes seguidas.
-        if (slot && all[n + 1]) expect(all[n + 1]![0]!.lesson!.visual!.find === visual!.find && all[n + 1]![0]!.lesson!.stage === group[0]!.lesson!.stage).toBe(false)
+        if (slots && all[n + 1]) expect(all[n + 1]![0]!.lesson!.visual!.find === visual!.find && all[n + 1]![0]!.lesson!.stage === group[0]!.lesson!.stage).toBe(false)
       }
     }
   })

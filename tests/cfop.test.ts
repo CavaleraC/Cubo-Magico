@@ -6,6 +6,7 @@ import {
 import { randomMoves, randomState, seededRandom } from '../src/cube/scramble'
 import { SOLVED, isSolved } from '../src/cube/state'
 import { DEFAULT_COLOR_NAMES } from '../src/cube/validate'
+import { markedStickers, slotStickers } from '../src/guide/focus'
 import { STAGES, type GuidedMove } from '../src/guide/lesson'
 import { faceTurns, isRotation, physicalTurns, planSteps } from '../src/guide/plan'
 import { solveCfop } from '../src/solver/cfop'
@@ -161,10 +162,17 @@ describe('método CFOP', () => {
       let held = state
       for (const group of groups(planSteps(solveCfop(state), { start: state }))) for (const [i, step] of group.entries()) {
         if (step.formula && !group[i - 1]?.formula) {
-          const { text } = step.lesson!
+          const { text, visual } = step.lesson!
+          // As peças em destaque terminam nos lugares marcados.
+          const { marks, slots } = visual!
+          expect(markedStickers(held, marks).length).toBeGreaterThanOrEqual(marks.length)
+          if (slots) {
+            const end = applyMoves(held, group.slice(i))
+            expect(markedStickers(end, marks).sort()).toEqual(slots.flatMap((slot) => slotStickers(end, slot)).sort())
+          }
           const colorName = (at: number) => DEFAULT_COLOR_NAMES[held[at] as Face]
           const check = (key: string, ok: boolean) => { seen.add(key); if (!ok) throw new Error(`${key}: ${text}\n${held}`) }
-          const pair = /^Par (.+) e (.+), que entra na frente, à (direita|esquerda)/.exec(text)
+          const pair = /^Encaixe o par (.+) e (.+) O par entra na frente, à (direita|esquerda)/.exec(`${visual!.goal} ${text}`)
           if (pair) {
             const right = pair[3] === 'direita'
             check('cores', pair[1] === colorName(22) && pair[2] === colorName(right ? 13 : 40))
