@@ -1,4 +1,5 @@
 import { continues, detectFace, type Detection, type Lattice, type Point } from './detect'
+import { Pace } from './pace'
 import type { Pixels } from './sample'
 
 /** Por quanto tempo a última posição ajuda a achar o cubo de novo. */
@@ -14,6 +15,13 @@ const LOOK_AROUND = 400
 const HOLD = 400
 /** Duas detecções seguidas precisam chegar dentro deste tempo. */
 const CONFIRM_WITHIN = 400
+/**
+ * Num celular lento, procurar na imagem toda leva mais que os prazos acima, e
+ * eles venceriam antes do quadro seguinte. Os prazos valem ao menos estes tantos quadros.
+ */
+const FRAMES = 2.5
+/** Olhar em volta ocupa no máximo um quadro em cada tantos. */
+const LOOK_EVERY = 6
 
 export interface Sighting {
   /** A face vista neste quadro, já confirmada, para ler as cores. */
@@ -28,6 +36,7 @@ export class SteadyFinder {
   private sureAt = -Infinity
   private lookedAround = -Infinity
   private candidate: { lattice: Lattice; at: number } | null = null
+  private readonly pace = new Pace()
 
   constructor(private readonly detect: typeof detectFace = detectFace) {}
 
@@ -39,13 +48,16 @@ export class SteadyFinder {
 
   update(pixels: Pixels, now: number): Sighting {
     const { shown, candidate } = this
-    const last = shown && now - shown.at < MEMORY && now - this.sureAt < UNSURE ? shown.lattice : null
+    const slowest = this.pace.tick(now)
+    const within = (limit: number) => Math.max(limit, slowest * FRAMES)
+    const confirmable = candidate !== null && now - candidate.at < within(CONFIRM_WITHIN)
+    const last = shown && now - shown.at < within(MEMORY) && now - this.sureAt < UNSURE ? shown.lattice : null
     // Um cubo visto em outro lugar precisa aparecer de novo no quadro seguinte.
-    const wide = (candidate !== null && now - candidate.at < CONFIRM_WITHIN) || now - this.lookedAround >= LOOK_AROUND
+    const wide = confirmable || now - this.lookedAround >= Math.max(LOOK_AROUND, slowest * LOOK_EVERY)
     if (wide) this.lookedAround = now
     const detection = this.detect(pixels, last, wide)
     if (detection?.sure) this.sureAt = now
-    const visible = shown !== null && now - shown.at < HOLD
+    const visible = shown !== null && now - shown.at < within(HOLD)
     const outline = visible ? shown.lattice : null
     if (!detection) return { detection: null, outline }
 
@@ -55,7 +67,7 @@ export class SteadyFinder {
       this.shown = { lattice: glide(shown.lattice, lattice), at: now }
       return { detection, outline: this.shown.lattice }
     }
-    const confirmed = candidate && now - candidate.at < CONFIRM_WITHIN && continues(lattice, candidate.lattice)
+    const confirmed = confirmable && continues(lattice, candidate.lattice)
     this.candidate = { lattice, at: now }
     if (!confirmed) return { detection: null, outline }
     this.candidate = null

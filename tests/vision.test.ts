@@ -374,6 +374,31 @@ describe('leitor ao vivo', () => {
   })
 })
 
+describe('celular lento', () => {
+  const lattice = { center: { x: 100, y: 100 }, right: { x: 30, y: 0 }, down: { x: 0, y: 30 } }
+  const face = { samples: photo('URFDFBURF').map((rgb) => makeSample(rgb)) }
+  /** Procurar na imagem toda custa `wide` ms; acompanhar o cubo, `near`. Depois a página descansa o mesmo tanto. */
+  const readAt = (wide: number, near: number) => {
+    let cost = 0
+    const finder = new SteadyFinder((_, last, all) => { cost = !last || all ? wide : near; return { lattice, found: 9, sure: true } })
+    const reader = new LiveReader()
+    for (let now = 0; now < 10000; now += cost + Math.max(60 - cost, cost, 10)) {
+      const { detection } = finder.update({ data: new Uint8Array(0), width: 0, height: 0 }, now)
+      if (reader.update(detection && face, now)) return now
+    }
+    return Infinity
+  }
+  it.each([[25, 1, 500], [100, 5, 800], [160, 8, 1200], [220, 12, 1500], [320, 20, 2500], [450, 30, 4000]])(
+    'lê a face quando procurar o cubo leva %i ms', (wide, near, limit) => {
+      expect(readAt(wide, near)).toBeLessThan(limit)
+    })
+  it('uma falha longa ainda reinicia a leitura num aparelho rápido', () => {
+    const reader = new LiveReader()
+    for (const t of [0, 60, 120, 180, 240]) expect(reader.update(face, t)).toBeNull()
+    expect(reader.update(face, 700)).toBeNull()
+  })
+})
+
 describe('detector do cubo na imagem', () => {
   const W = 640
   const H = 360
