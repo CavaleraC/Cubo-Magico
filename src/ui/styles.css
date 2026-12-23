@@ -214,6 +214,17 @@ summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .hold { max-inline-size: 48ch; margin-block-end: 1.1rem; color: var(--chalk); }
 .lesson { max-inline-size: 52ch; line-height: 1.45; }
 #lesson-text { min-block-size: 2lh; }
+.block > .goal { color: var(--white); font-size: 1.0625rem; font-weight: 650; }
+/* Os momentos da lição, em ordem. O atual é o que o texto abaixo explica. */
+.phases { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-block-end: 0.35rem; padding: 0; list-style: none; color: var(--line); font-size: 0.9375rem; font-weight: 560; }
+.phases li { padding-block: 0.2rem; border-block-end: 2px solid transparent; }
+.phases .done { color: var(--ash); }
+.phases .done::after { content: ' ✓'; content: ' ✓' / ' feito'; }
+.phases [aria-current] { border-color: var(--chalk); color: var(--white); }
+.phases button { position: relative; min-block-size: 0; padding: 0; border-radius: 0.2rem; background: none; color: inherit; font-weight: inherit; }
+/* Área de toque maior que o texto, sem afastar as linhas. */
+.phases button::after { content: ''; position: absolute; inset: -0.6rem; }
+@media (hover: hover) and (pointer: fine) { .phases button:hover:not(:disabled) { background: none; color: var(--white); } }
 #scan-detail { margin-block-end: 1rem; }
 .method { margin-inline-start: -1rem; }
 /* A sequência para decorar, separada dos giros que só preparam. */

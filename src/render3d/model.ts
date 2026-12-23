@@ -1,8 +1,9 @@
-import { Color, Group, Mesh, MeshLambertMaterial, Quaternion, Shape, ShapeGeometry, Vector3 } from 'three'
+import { Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Path, Quaternion, Shape, ShapeGeometry, Vector3 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { STICKERS, stickerAt, type Vec3 } from '../cube/geometry'
 import type { Object3D } from 'three'
-import { MOVE_GEOMETRY, type Move } from '../cube/moves'
+import { MOVE_GEOMETRY, isRotation, type Move } from '../cube/moves'
+import { pieceKey, slotStickers, type Mark } from '../guide/focus'
 
 /** Cores na tela. Branco e amarelo são contidos de propósito, para não iluminar o cubo real. */
 export const STICKER_COLORS: Record<string, string> = {
@@ -17,14 +18,23 @@ export function turnAngle({ base, turns }: Move): number {
   return MOVE_GEOMETRY[base].sign * (turns === 3 ? -1 : turns) * (Math.PI / 2)
 }
 
-function stickerShape(size: number, radius: number) {
+/** Brilho do que não está em destaque: dá para reconhecer a cor, mas o olhar não para ali. */
+const DIMMED = 0.13
+
+function rounded<T extends Path>(shape: T, size: number, radius: number): T {
   const h = size / 2
   const k = h - radius
-  const shape = new Shape()
   shape.absarc(k, k, radius, 0, Math.PI / 2, false)
   shape.absarc(-k, k, radius, Math.PI / 2, Math.PI, false)
   shape.absarc(-k, -k, radius, Math.PI, Math.PI * 1.5, false)
   shape.absarc(k, -k, radius, Math.PI * 1.5, Math.PI * 2, false)
+  return shape
+}
+const stickerShape = (size: number, radius: number) => new ShapeGeometry(rounded(new Shape(), size, radius), 6)
+/** Moldura em volta de um adesivo. */
+function frameShape() {
+  const shape = rounded(new Shape(), 0.96, 0.17)
+  shape.holes.push(rounded(new Path(), 0.8, 0.11))
   return new ShapeGeometry(shape, 6)
 }
 
@@ -46,13 +56,19 @@ export class CubeModel {
   readonly root = new Group()
   private readonly pivot = new Group()
   private readonly pieces: Piece[] = []
+  private marks: readonly Mark[] | null = null
+  private slot: string | null = null
+  /** Molduras no lugar de destino. Ficam no lugar enquanto as camadas giram; só o acompanham quando o cubo inteiro vira. */
+  private readonly frames = new Group()
+  private readonly frameShape = frameShape()
+  private readonly frameMaterial = new MeshBasicMaterial({ color: '#f2f2f2' })
   private turning: { move: Move; pieces: Piece[] } | null = null
 
   constructor(state: string) {
     const body = new RoundedBoxGeometry(0.98, 0.98, 0.98, 3, 0.09)
     const plastic = new MeshLambertMaterial({ color: '#1c1c1c' })
     const face = stickerShape(0.84, 0.13)
-    this.root.add(this.pivot)
+    this.root.add(this.pivot, this.frames)
 
     const byPosition = new Map<string, Piece>()
     for (const sticker of STICKERS) {
@@ -93,9 +109,46 @@ export class CubeModel {
       piece.group.quaternion.identity()
       for (const sticker of piece.stickers) {
         sticker.color = state[sticker.index]!
-        sticker.mesh.material.color = new Color(STICKER_COLORS[sticker.color])
       }
     }
+    this.paint()
+    this.placeFrames()
+  }
+
+  /** Destaca peças e marca o lugar para onde vão. Sem `marks`, o cubo todo fica com as cores normais. */
+  setFocus(marks: readonly Mark[] | null, slot: string | null = null) {
+    this.marks = marks
+    this.slot = slot
+    this.paint()
+    this.placeFrames()
+  }
+
+  private paint() {
+    for (const { stickers } of this.pieces) {
+      const key = pieceKey(stickers.map((s) => s.color))
+      const own = this.marks?.filter((m) => m.piece === key)
+      for (const { color, mesh } of stickers) {
+        mesh.material.color.set(STICKER_COLORS[color]!)
+        // Os centros ficam sempre à vista: é por eles que a pessoa segura o cubo.
+        if (own && stickers.length > 1 && !own.some((m) => !m.color || m.color === color)) mesh.material.color.multiplyScalar(DIMMED)
+      }
+    }
+  }
+
+  private placeFrames() {
+    this.frames.clear()
+    if (!this.slot) return
+    // No meio de uma virada, as peças ainda estão, dentro do pivô, onde ela começou.
+    const state = this.turning && isRotation(this.turning.move) ? this.localState() : this.readState()
+    for (const index of slotStickers(state, this.slot)) {
+      const { pos, normal } = STICKERS[index]!
+      const frame = new Mesh(this.frameShape, this.frameMaterial)
+      const out = new Vector3(...normal)
+      frame.position.set(...pos).addScaledVector(out, 0.51)
+      frame.quaternion.setFromUnitVectors(AXES[2], out)
+      this.frames.add(frame)
+    }
+    if (this.turning && isRotation(this.turning.move)) this.pivot.add(this.frames)
   }
 
   beginTurn(move: Move) {
@@ -103,6 +156,7 @@ export class CubeModel {
     const { axis, layers } = MOVE_GEOMETRY[move.base]
     const pieces = this.pieces.filter((p) => layers.includes(Math.round(p.group.position.getComponent(axis))))
     for (const piece of pieces) this.pivot.add(piece.group)
+    if (isRotation(move)) this.pivot.add(this.frames)
     this.turning = { move, pieces }
   }
 
@@ -122,6 +176,7 @@ export class CubeModel {
       snap(group)
     }
     this.pivot.quaternion.identity()
+    this.placeFrames()
   }
 
   cancelTurn() {
@@ -133,18 +188,25 @@ export class CubeModel {
   private release(): Piece[] {
     const { pieces } = this.turning!
     for (const piece of pieces) this.root.add(piece.group)
+    this.root.add(this.frames)
     this.turning = null
     return pieces
   }
 
   /** Lê o cubo a partir da posição real de cada adesivo na cena. */
   readState(): string {
+    return this.read(this.pivot.quaternion)
+  }
+  private localState() {
+    return this.read(new Quaternion())
+  }
+  private read(turned: Quaternion): string {
     const out: string[] = Array(54)
     for (const { group, stickers } of this.pieces) {
       const inPivot = group.parent === this.pivot
-      const quaternion = inPivot ? this.pivot.quaternion.clone().multiply(group.quaternion) : group.quaternion
+      const quaternion = inPivot ? turned.clone().multiply(group.quaternion) : group.quaternion
       const position = group.position.clone()
-      if (inPivot) position.applyQuaternion(this.pivot.quaternion)
+      if (inPivot) position.applyQuaternion(turned)
       for (const { normal, color } of stickers)
         out[stickerAt(round(position), round(normal.clone().applyQuaternion(quaternion)))] = color
     }

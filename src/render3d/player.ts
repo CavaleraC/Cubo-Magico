@@ -23,6 +23,8 @@ export interface PlayerOptions {
   onArrow?: (move: Move | null) => void
   /** A demonstração terminou e o modelo voltou à posição anterior ao giro. */
   onRewind?: () => void
+  /** Enquanto for verdadeiro, o passo atual espera sem seta nem demonstração. */
+  waiting?: () => boolean
   /** Há algo a desenhar: o dono deve chamar `tick` a cada quadro. */
   onWake?: () => void
   /** Sem demonstração automática e sem giro animado ao avançar. */
@@ -205,9 +207,17 @@ export class Player {
     this.options.onWake?.()
   }
 
+  /** Mostra o passo atual, com a seta e a demonstração, depois de uma espera. */
+  present() {
+    if (this.animation?.kind === 'commit') return
+    this.settle()
+    this.presentStep()
+  }
+
   private presentStep() {
-    this.options.onArrow?.(this.current)
-    if (this.current && !this.options.reducedMotion?.()) this.demonstrate(DEMO_DELAY)
+    const waiting = this.options.waiting?.() ?? false
+    this.options.onArrow?.(waiting ? null : this.current)
+    if (this.current && !waiting && !this.options.reducedMotion?.()) this.demonstrate(DEMO_DELAY)
     this.options.onWake?.()
   }
 

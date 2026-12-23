@@ -1,13 +1,16 @@
 import { AmbientLight, DirectionalLight, PerspectiveCamera, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { Vec3 } from '../cube/geometry'
+import { RIGHT_VIEW } from '../guide/focus'
 import { easeInOut } from './easing'
 import type { Object3D } from 'three'
 
-/** Frente em destaque, com um pouco da direita e de cima: o cubo como está na mão. */
-const DEFAULT_VIEW = new Spherical().setFromVector3(new Vector3(0.62, 0.6, 1).normalize())
+const viewFrom = (direction: Vec3) => new Spherical().setFromVector3(new Vector3(...direction).normalize())
 /** Raio da esfera que contém o cubo e as setas. */
 const CONTENT_RADIUS = 2.85
 const RESET_DURATION = 420
+/** Mais lento que a volta: a pessoa precisa ver por que lado do cubo está passando. */
+const LOOK_DURATION = 650
 
 /** Desenha a cena só quando algo muda, para poupar bateria. */
 export class CubeView {
@@ -16,7 +19,9 @@ export class CubeView {
   private readonly camera = new PerspectiveCamera(26, 1, 0.1, 100)
   private readonly controls: OrbitControls
   private frame = 0
-  private reset: { from: Spherical; delta: number; start: number | null } | null = null
+  /** A visão escolhida para o passo atual. É para ela que o botão volta. */
+  private home = viewFrom(RIGHT_VIEW)
+  private reset: { from: Spherical; delta: number; start: number | null; duration: number } | null = null
 
   constructor(
     private readonly container: HTMLElement,
@@ -32,14 +37,14 @@ export class CubeView {
     key.position.set(2, 4, 5)
     this.camera.add(key)
     this.scene.add(this.camera, new AmbientLight('#ffffff', 2.1), ...objects)
-    this.camera.position.setFromSpherical(DEFAULT_VIEW)
+    this.camera.position.setFromSpherical(this.home)
 
     this.controls = new OrbitControls(this.camera, domElement)
     this.controls.enableZoom = false
     this.controls.enablePan = false
     this.controls.addEventListener('start', () => { this.reset = null })
     this.controls.addEventListener('change', () => {
-      onViewChange(this.offset().distanceTo(new Vector3().setFromSpherical(DEFAULT_VIEW)) < 0.01)
+      onViewChange(this.reset !== null || this.offset().distanceTo(new Vector3().setFromSpherical(this.home)) < 0.01)
       this.wake()
     })
     let pressed: { x: number; y: number } | null = null
@@ -66,13 +71,22 @@ export class CubeView {
     if (this.frame === 0) this.frame = requestAnimationFrame(this.draw)
   }
 
-  resetView(animated: boolean) {
+  /** Dá a volta no cubo até olhá-lo dessa direção. */
+  look(direction: Vec3, animated: boolean) {
+    const next = viewFrom(direction)
+    if (Math.abs(next.theta - this.home.theta) + Math.abs(next.phi - this.home.phi) < 0.01) return
+    this.home = next
+    this.resetView(animated, LOOK_DURATION)
+  }
+
+  resetView(animated: boolean, duration = RESET_DURATION) {
     const from = new Spherical().setFromVector3(this.offset())
-    const turn = DEFAULT_VIEW.theta - from.theta
+    const turn = this.home.theta - from.theta
     this.reset = {
       from,
       delta: Math.atan2(Math.sin(turn), Math.cos(turn)),
       start: animated ? null : -Infinity,
+      duration,
     }
     this.wake()
   }
@@ -92,11 +106,11 @@ export class CubeView {
 
   private stepReset(now: number): boolean {
     if (!this.reset) return false
-    const { from, delta } = this.reset
+    const { from, delta, duration } = this.reset
     this.reset.start ??= now
-    const t = Math.min((now - this.reset.start) / RESET_DURATION, 1)
+    const t = Math.min((now - this.reset.start) / duration, 1)
     const k = easeInOut(t)
-    const view = new Spherical(1, from.phi + (DEFAULT_VIEW.phi - from.phi) * k, from.theta + delta * k)
+    const view = new Spherical(1, from.phi + (this.home.phi - from.phi) * k, from.theta + delta * k)
     this.camera.position.setFromSpherical(view).multiplyScalar(this.distance())
     if (t === 1) this.reset = null
     this.controls.update()

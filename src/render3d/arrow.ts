@@ -27,14 +27,16 @@ export interface ArrowPath {
   readonly end: Vector3
 }
 
-function path(move: Move) {
+function path(move: Move, left = false) {
   const { axis } = MOVE_GEOMETRY[move.base]
   const direction = Math.sign(turnAngle(move))
   const half = move.turns === 2 ? 1.15 : 0.76
   // No giro de 180°, recua o arco para a ponta não acabar de perfil, atrás do cubo.
   const shift = move.turns === 2 ? 0.25 : 0
   const { u, v, w } = PLANE[axis]
-  const from = Math.PI / 4 - direction * (half + shift)
+  // Olhando pela esquerda, o meio do arco vem para o canto da esquerda.
+  const middle = !left || axis === 0 ? Math.PI / 4 : axis === 1 ? -Math.PI / 4 : (3 * Math.PI) / 4
+  const from = middle - direction * (half + shift)
   const length = half * 2
   return {
     length,
@@ -58,8 +60,8 @@ const BODY: Size = { inner: INNER, outer: OUTER, grow: 0 }
 /** Contorno preto por baixo da seta, para ela se destacar de um adesivo branco. */
 const OUTLINE: Size = { inner: INNER - 0.03, outer: INNER - 0.01, grow: 0.055 }
 
-function ribbon(move: Move, layer: number, { inner, outer, grow }: Size): BufferGeometry {
-  const { at, length } = path(move)
+function ribbon(move: Move, left: boolean, layer: number, { inner, outer, grow }: Size): BufferGeometry {
+  const { at, length } = path(move, left)
   const headStart = 1 - HEAD_ANGLE / length
   const sections: [t: number, half: number][] = []
   for (let i = 0; i <= SEGMENTS; i++) sections.push([(i / SEGMENTS) * headStart, HALF_WIDTH + grow])
@@ -90,15 +92,16 @@ export class TurnArrow {
   private readonly material = new MeshLambertMaterial({ color: '#c4c4c4', side: DoubleSide })
   private readonly outline = new MeshBasicMaterial({ color: '#000000', side: DoubleSide })
 
-  show(move: Move | null) {
+  /** `left`: o cubo está sendo visto pela esquerda. */
+  show(move: Move | null, left = false) {
     for (const child of [...this.root.children] as Mesh[]) {
       child.geometry.dispose()
       this.root.remove(child)
     }
     if (!move) return
     for (const layer of MOVE_GEOMETRY[move.base].layers) {
-      this.root.add(new Mesh(ribbon(move, layer, BODY), this.material))
-      this.root.add(new Mesh(ribbon(move, layer, OUTLINE), this.outline))
+      this.root.add(new Mesh(ribbon(move, left, layer, BODY), this.material))
+      this.root.add(new Mesh(ribbon(move, left, layer, OUTLINE), this.outline))
     }
   }
 }

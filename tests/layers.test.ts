@@ -5,6 +5,7 @@ import { randomMoves, randomState, seededRandom } from '../src/cube/scramble'
 import { SOLVED, isSolved } from '../src/cube/state'
 import { DEFAULT_COLOR_NAMES } from '../src/cube/validate'
 import { STAGES as ALL_STAGES, type GuidedMove } from '../src/guide/lesson'
+import { markedStickers, slotStickers } from '../src/guide/focus'
 import { isRotation, physicalTurns, planSteps } from '../src/guide/plan'
 import { solveLayers } from '../src/solver/layers'
 
@@ -129,13 +130,13 @@ describe('método de camadas', () => {
             }
             const yellow = (...at: number[]) => at.every((k) => held[k] === 'D')
             const home = (...at: number[]) => at.every((k) => held[k] === held[Math.floor(k / 9) * 9 + 4])
-            if (text.includes('branco para cima.')) check('cima', held[8] === 'U' && text.includes(names(22)) && text.includes(names(13)))
+            if (text.includes('branco para cima,')) check('cima', held[8] === 'U' && text.includes(names(22)) && text.includes(names(13)))
             else if (text.includes('branco para a direita')) check('direita', held[9] === 'U' && home(20) && text.includes(names(13)))
             else if (text.includes('branco para a esquerda')) check('esquerda', held[38] === 'U' && home(18) && text.includes(names(40)))
             else if (text.includes('vai para a direita')) check('meio direita', home(19) && held[7] === held[13] && text.includes(names(22)))
             else if (text.includes('vai para a esquerda')) check('meio esquerda', home(19) && held[7] === held[40] && text.includes(names(22)))
             else if (text.includes('só há o ponto')) check('ponto', [1, 3, 5, 7].every((k) => held[k] !== 'D'))
-            else if (text.includes('uma linha')) check('linha', yellow(3, 5))
+            else if (text.includes('forma uma linha')) check('linha', yellow(3, 5))
             else if (text.includes('um L')) check('L', yellow(1, 3))
             else if (text.includes('em diagonal')) check('diagonal', yellow(8, 0, 18, 11))
             else if (text.includes('lados opostos')) check('vizinhas opostas', yellow(8, 2, 18, 47))
@@ -156,6 +157,38 @@ describe('método de camadas', () => {
       }
     }
     expect(seen.size).toBe(21)
+  })
+
+  it('cada lição destaca peças que existem, e a peça termina no lugar marcado', () => {
+    const yellowUp = (s: string) => [1, 3, 5, 7].filter((k) => s[k] === 'D')
+    for (const state of cubes(59, 300)) {
+      let held = state
+      const all = groups(planSteps(solveLayers(state), { start: state }))
+      for (const [n, group] of all.entries()) {
+        const { visual, text } = group[0]!.lesson!
+        expect(visual).toBeDefined()
+        const { marks, slot, formula } = visual!
+        const start = markedStickers(held, marks)
+        expect(start.length).toBeGreaterThanOrEqual(marks.length)
+        expect(group.some((m) => m.formula)).toBe(formula !== undefined)
+        const before = applyMoves(held, group.slice(0, group.findIndex((m) => m.formula)))
+        held = applyMoves(held, group)
+        if (slot) {
+          const pieces = markedStickers(held, marks)
+          if ([...pieces].sort().join() !== [...slotStickers(held, slot)].sort().join()) throw new Error(`Não chegou ao lugar: ${text}`)
+        }
+        // O que o texto promete sobre a fórmula.
+        if (text.includes('o ponto em um L')) expect(yellowUp(held).length === 2 && !(held[1] === held[7] || held[3] === held[5])).toBe(true)
+        if (text.includes('em uma linha')) expect([[1, 7], [3, 5]].some(([a, b]) => held[a!] === 'D' && held[b!] === 'D')).toBe(true)
+        if (text.includes('completa a cruz')) expect(yellowUp(held)).toHaveLength(4)
+        const paired = [[18, 20], [9, 11], [45, 47], [36, 38]].filter(([a, b]) => held[a!] === held[b!]).length
+        if (text.includes('na ordem certa.') && formula) expect(paired).toBe(4)
+        if (text.includes('fica com o par')) expect(paired).toBe(1)
+        if (text.includes('uma face fica pronta')) expect(before).not.toBe(held)
+        // Uma lição por peça: a mesma busca não aparece duas vezes seguidas.
+        if (slot && all[n + 1]) expect(all[n + 1]![0]!.lesson!.visual!.find === visual!.find && all[n + 1]![0]!.lesson!.stage === group[0]!.lesson!.stage).toBe(false)
+      }
+    }
   })
 
   it('com a webcam, resolve sem giros escondidos fora das fórmulas', () => {

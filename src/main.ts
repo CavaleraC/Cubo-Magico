@@ -6,6 +6,7 @@ import { applyMoves } from './cube/moves'
 import { randomMoves } from './cube/scramble'
 import { SOLVED, UNKNOWN } from './cube/state'
 import { DEFAULT_COLOR_NAMES } from './cube/validate'
+import { LEFT_VIEW } from './guide/focus'
 import { METHODS, type Method } from './guide/lesson'
 import { isRotation } from './guide/plan'
 import { TurnArrow } from './render3d/arrow'
@@ -32,11 +33,13 @@ const scene = new Group().add(model.root, arrow.root)
 const resetView = element<HTMLButtonElement>('reset-view')
 let view: CubeView | null = null
 let guide: GuideScreen | null = null
+let fromLeft = false
 
 const player = new Player(model, {
   onStep: () => { if (app.screen === 'guide') guide?.render() },
   // Com a webcam, a seta de virar o cubo fica no vídeo: a do modelo apontaria para o lado oposto.
-  onArrow: (move) => arrow.show(move && isRotation(move) && guide?.mirrored ? null : move),
+  onArrow: (move) => arrow.show(move && isRotation(move) && guide?.mirrored ? null : move, fromLeft),
+  waiting: () => app.screen === 'guide' && guide?.finding === true,
   onRewind: () => view?.dip(),
   onWake: () => view?.wake(),
   reducedMotion: () => reducedMotion.matches,
@@ -53,6 +56,10 @@ const app: App = {
   setMirrored(mirrored) {
     scene.scale.x = mirrored ? -1 : 1
     view?.wake()
+  },
+  look(direction) {
+    fromLeft = direction === LEFT_VIEW
+    view?.look(direction, !reducedMotion.matches)
   },
   show(screen: ScreenName) {
     const moved = this.screen !== screen && document.activeElement?.closest('[data-panel]') != null
