@@ -39,8 +39,10 @@ Para experimentar sem um cubo, vá em **Ajustes → Usar embaralhamento simulado
 
 ## 🧩 Métodos
 
+Depois da leitura, o site pergunta o método e quanta ajuda você quer. Nada começa antes da escolha.
+
 - **Só resolver:** cerca de 20 giros, com o algoritmo de duas fases de Kociemba. É um caminho de computador: serve para resolver, não para aprender.
-- **Aprender do zero, por camadas:** cerca de 115 giros em 8 etapas explicadas. As etapas, as fórmulas e as posições são as do tutorial [Fórmulas Básicas](https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/), do CuboVelocidade. Se parte do cubo já estiver montada a partir do branco, o guia continua da etapa em que ela está.
+- **Aprender do zero, por camadas:** cerca de 109 giros em 7 etapas explicadas. A cruz é montada direto na face branca; as outras etapas, com as fórmulas e as posições, são as do tutorial [Fórmulas Básicas](https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/), do CuboVelocidade. Se parte do cubo já estiver montada a partir do branco, o guia continua da etapa em que ela está.
 - **Ficar rápido, com CFOP:** cerca de 62 giros em 4 etapas: cruz direto embaixo, pares (F2L), face amarela (OLL) e última camada (PLL). Traz os 41 casos de F2L, 57 de OLL e 21 de PLL, com as fórmulas e a numeração do tutorial [Método Avançado](https://cubovelocidade.com.br/tutorial/cubo-magico-3x3x3-metodo-avancado-fridrich-cfop/), do CuboVelocidade. Também continua da etapa em que o cubo está.
 
 ## ⌨️ Atalhos

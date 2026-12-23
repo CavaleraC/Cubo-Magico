@@ -244,6 +244,16 @@ summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .purpose input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .purpose-name { font-weight: 650; }
 .purpose-hint { color: var(--ash); font-size: 0.875rem; line-height: 1.35; }
+/* Com a descrição inteira, uma opção embaixo da outra. */
+.purposes.stacked { grid-template-columns: minmax(0, 1fr); }
+.start fieldset + fieldset { margin-block-start: 1.1rem; }
+.purpose-sub { margin-inline-start: 0.5rem; color: var(--ash); font-weight: 500; }
+.start .purpose { border-color: var(--line); gap: 0.2rem; }
+.start .purpose:has(:checked) { border-color: var(--chalk); background: var(--steel); }
+.start .purpose-hint { color: var(--chalk); }
+.start-actions { position: sticky; inset-block-end: -1.25rem; margin: 0.75rem -1.25rem -1.25rem; padding: 0.75rem 1.25rem max(1rem, env(safe-area-inset-bottom)); background: var(--graphite); }
+.start-actions button { inline-size: 100%; min-block-size: 3.25rem; }
+.start-actions button:disabled { background: var(--steel); color: var(--ash); }
 .purpose:has(:checked) { border-color: var(--chalk); background: var(--graphite); box-shadow: inset 0 0 0 1px var(--chalk); }
 .purpose:has(:checked) .purpose-name { color: var(--white); }
 .purpose:has(:focus-visible) { outline: 2px solid var(--chalk); outline-offset: 3px; }
@@ -542,12 +552,18 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
   body[data-screen='scan'] .instruction { min-block-size: 2lh; margin-block: 0 0.25rem; font-size: 1.45rem; }
   body[data-screen='scan'] .step { line-height: 1.35; }
   .controls button { font-size: 0.95rem; }
-  /* Só os nomes: a escolha cabe junto dos botões, sempre à vista. */
-  .purposes { gap: 0.4rem; }
-  .purpose { align-content: center; min-block-size: var(--target); padding: 0.35rem 0.4rem; text-align: center; }
-  .purpose-name { font-size: 0.9rem; line-height: 1.2; }
-  .purpose-hint { display: none; }
-  body[data-screen='guide'] .camera { --width: 5.25rem; block-size: min(var(--width) / var(--aspect), 7rem); margin: max(0.75rem, env(safe-area-inset-top)) 0.75rem; place-self: start end; place-items: start end; }
+  .purposes { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+  .purpose { min-block-size: var(--target); padding: 0.5rem 0.75rem; }
+  /* O vídeo precisa de tamanho para a pessoa enquadrar o cubo: o 3D fica ao lado, e não por baixo. */
+  body[data-screen='guide'] .camera { --width: 36vw; block-size: min(var(--width) / var(--aspect), 13rem); margin: max(0.75rem, env(safe-area-inset-top)) 0.75rem; place-self: start end; place-items: start end; }
+  body[data-screen='guide'][data-tracking] .stage { margin-inline-end: calc(min(36vw, 13rem * var(--video-aspect, 0.5625)) + 0.75rem); }
+  /* O aviso da câmera fica logo abaixo do vídeo: no fim da página, ninguém o veria. */
+  body[data-screen='guide'] .step { display: flex; flex-direction: column; }
+  body[data-screen='guide'] .step > * { flex: none; }
+  body[data-screen='guide'] .signal { order: -1; margin-block-end: 0.8rem; padding: 0.45rem 0.7rem; }
+  body[data-screen='guide'] .signal .label { display: none; }
+  body[data-screen='guide'] .signal::before { grid-row: 1; }
+  body[data-screen='guide'] .signal p { align-content: center; }
   body[data-screen='guide'] .panel { gap: 0.75rem; padding-block-start: 0; }
   .block, .hold, .progress { margin-block-end: 0.8rem; }
   body[data-screen='guide'] .instruction { margin-block-end: 0.8rem; }

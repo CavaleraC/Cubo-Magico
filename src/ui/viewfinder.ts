@@ -173,6 +173,7 @@ export class Viewfinder {
       overlay.width = width * 2
       overlay.height = height * 2
       this.pane.style.setProperty('--aspect', String(width / height))
+      document.body.style.setProperty('--video-aspect', String(width / height))
     }
     const context = overlay.getContext('2d')!
     context.setTransform(2, 0, 0, 2, 0, 0)

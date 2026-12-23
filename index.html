@@ -111,14 +111,8 @@
           <button id="editor-rescan" class="quiet"></button>
         </div>
         <div class="controls two">
-          <fieldset class="purposes">
-            <legend class="label">O que você quer fazer?</legend>
-            <label class="purpose"><input type="radio" name="metodo" value="camadas" data-method /><span class="purpose-name">Aprender do zero</span><span class="purpose-hint">Método de camadas, em 8 etapas</span></label>
-            <label class="purpose"><input type="radio" name="metodo" value="cfop" data-method /><span class="purpose-name">Ficar rápido</span><span class="purpose-hint">Método CFOP, em 4 etapas</span></label>
-            <label class="purpose"><input type="radio" name="metodo" value="curto" data-method /><span class="purpose-name">Só resolver</span><span class="purpose-hint">Cerca de 20 giros, sem explicação</span></label>
-          </fieldset>
           <button id="review-restart">Escanear tudo de novo</button>
-          <button id="review-solve" class="primary">Ver a solução</button>
+          <button id="review-solve" class="primary">Escolher como resolver</button>
         </div>
         <div class="options"><button class="quiet" data-debug>Depuração</button></div>
       </section>
@@ -212,6 +206,30 @@
         </div>
       </section>
     </main>
+
+    <dialog id="start" class="basics start" aria-labelledby="start-title">
+      <form method="dialog">
+        <header>
+          <h2 id="start-title">Como você quer resolver?</h2>
+          <button id="start-close" type="button" class="quiet settings-close" aria-label="Fechar">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <fieldset class="purposes stacked">
+          <legend class="label">Método</legend>
+          <label class="purpose"><input type="radio" name="metodo" value="camadas" data-method /><span class="purpose-name">Aprender do zero<span class="purpose-sub">camadas</span></span><span class="purpose-hint">Monta o cubo uma camada por vez, em 7 etapas explicadas, com poucas fórmulas que se repetem. Cerca de 110 giros. Para quem ainda não sabe resolver.</span></label>
+          <label class="purpose"><input type="radio" name="metodo" value="cfop" data-method /><span class="purpose-name">Ficar rápido<span class="purpose-sub">CFOP</span></span><span class="purpose-hint">O método de quem resolve em segundos: 4 etapas e cerca de 60 giros, com muito mais fórmulas para decorar. Para quem já resolve por camadas.</span></label>
+          <label class="purpose"><input type="radio" name="metodo" value="curto" data-method /><span class="purpose-name">Só resolver<span class="purpose-sub">computador</span></span><span class="purpose-hint">Um caminho curto, de cerca de 20 giros, mostrado um a um. Não ensina o porquê. Para quem só quer o cubo pronto.</span></label>
+        </fieldset>
+        <fieldset id="start-help" class="purposes stacked" hidden>
+          <legend class="label">Quanta ajuda você quer nas fórmulas?</legend>
+          <label class="purpose"><input type="radio" name="ajuda" value="guiado" data-help /><span class="purpose-name">Guiado</span><span class="purpose-hint">Mostro cada giro, com seta e demonstração. Bom para as primeiras vezes.</span></label>
+          <label class="purpose"><input type="radio" name="ajuda" value="dicas" data-help /><span class="purpose-name">Com dicas</span><span class="purpose-hint">Mostro a peça e como segurar o cubo. A fórmula fica com você, e dá para pedir uma dica.</span></label>
+          <label class="purpose"><input type="radio" name="ajuda" value="memoria" data-help /><span class="purpose-name">De memória</span><span class="purpose-hint">Só digo o objetivo de cada parte. Para testar o que você já decorou.</span></label>
+        </fieldset>
+        <div class="start-actions"><button id="start-go" class="primary" value="comecar" disabled></button></div>
+      </form>
+    </dialog>
 
     <dialog id="basics" class="basics" aria-labelledby="basics-title">
       <header>

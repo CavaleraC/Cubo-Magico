@@ -25,6 +25,7 @@ import { GuideScreen } from './ui/guide'
 import { showBasics } from './ui/basics'
 import { ReviewScreen } from './ui/review'
 import { ScanScreen } from './ui/scan'
+import { askHow } from './ui/start'
 import { Viewfinder } from './ui/viewfinder'
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -115,7 +116,7 @@ remember('ajuda', 'data-help', HELPS, app.help, (help) => { app.help = help }, (
 
 const viewfinder = new Viewfinder(app)
 guide = new GuideScreen(app, viewfinder)
-const review = new ReviewScreen(app, (face) => scan.open(face), startGuide, restart)
+const review = new ReviewScreen(app, (face) => scan.open(face), () => askHow(startGuide), restart)
 const scan = new ScanScreen(app, viewfinder, () => review.open(), restart)
 new DebugPanel(app, viewfinder)
 
@@ -131,9 +132,16 @@ function restart() {
 }
 
 function simulate() {
-  guide!.close()
-  scan.close()
-  guide!.open(applyMoves(SOLVED, randomMoves()), DEFAULT_COLOR_NAMES, null)
+  const open = () => {
+    guide!.close()
+    scan.close()
+    guide!.open(applyMoves(SOLVED, randomMoves()), DEFAULT_COLOR_NAMES, null)
+  }
+  // Num novo embaralhamento, continua como a pessoa já escolheu.
+  if (app.screen === 'guide') return open()
+  // A leitura espera a resposta: um cubo completo não pode trocar a tela por baixo da pergunta.
+  viewfinder.client = null
+  askHow(open, () => scan.open())
 }
 
 resetView.addEventListener('click', () => view?.resetView(!reducedMotion.matches))
