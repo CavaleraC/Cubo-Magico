@@ -1,0 +1,436 @@
+/*
+ * A tela ilumina o cubo real durante o escaneamento. Por isso:
+ * - todo cinza é neutro (R = G = B), para não tingir os adesivos;
+ * - o fundo é preto puro; claro, só o que pede atenção agora, sempre pequeno;
+ * - as únicas cores da interface são as seis do cubo.
+ */
+:root {
+  color-scheme: dark;
+  --black: #000;
+  --graphite: #171717;
+  --steel: #2e2e2e;
+  --track: #5c5c5c;
+  --line: #767676;
+  --ash: #969696;
+  --chalk: #d4d4d4;
+  --white: #f2f2f2;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --edge: clamp(1.25rem, 4vw, 3.5rem);
+  --target: 2.75rem;
+
+  font-family: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  font-size: 100%;
+  line-height: 1.5;
+  background: var(--black);
+  color: var(--chalk);
+  font-size-adjust: from-font;
+  accent-color: var(--ash);
+  scrollbar-color: var(--line) var(--black);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, p, ol, dl, dd { margin: 0; }
+/* Puxar a tela para baixo recarregaria a página e perderia o cubo lido. */
+html { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overflow-wrap: break-word; }
+p { text-wrap: pretty; }
+h1:focus { outline: none; }
+h1:focus-visible { outline: 2px solid var(--line); outline-offset: 0.35rem; border-radius: 0.2rem; }
+[hidden] { display: none !important; }
+
+.app {
+  display: grid;
+  grid-template: minmax(15rem, 1fr) auto / minmax(0, 1fr);
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+
+.stage { position: relative; min-inline-size: 0; }
+.cube { position: absolute; inset: 0; cursor: grab; }
+.cube:active { cursor: grabbing; }
+.cube canvas { display: block; }
+.stage-action {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+.stage-action:disabled { opacity: 0; }
+.no-3d { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--edge); text-align: center; }
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 1.5rem;
+  min-inline-size: 0;
+  padding: 1rem max(var(--edge), env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
+}
+
+.count { min-block-size: 1lh; color: var(--ash); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+
+/* Rótulos: pequenos e discretos, sempre logo acima do que nomeiam. */
+.label { color: var(--ash); font-size: 0.875rem; font-weight: 500; line-height: 1.35; }
+.block { margin-block-end: 1.1rem; }
+.block > .label { margin-block-end: 0.4rem; }
+
+.progress { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.35rem 1rem; margin-block-end: 1.1rem; }
+.stage-name { color: var(--white); font-size: 1.0625rem; font-weight: 650; }
+.bar { flex: 1 0 100%; display: flex; gap: 4px; block-size: 6px; }
+.bar i { flex: 1; overflow: hidden; border-radius: 3px; background: var(--track); }
+.bar i::after {
+  content: '';
+  display: block;
+  block-size: 100%;
+  background: var(--chalk);
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left;
+  transition: transform 220ms var(--ease-out);
+}
+
+/* As cores do próprio cubo dizem como segurá-lo. */
+.grip { display: flex; flex-wrap: wrap; gap: 0.6rem 1.75rem; }
+.grip div { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 0.65rem; }
+.grip div::before { content: ''; grid-row: 1 / 3; inline-size: 2.4rem; block-size: 2.4rem; border-radius: 0.5rem; background: var(--sticker); }
+.grip dt { color: var(--ash); font-size: 0.875rem; line-height: 1.25; }
+.grip dd { color: var(--white); font-size: 1.0625rem; font-weight: 650; line-height: 1.25; }
+
+/* O que a câmera está dizendo. A forma do sinal muda, não só o texto. */
+.signal {
+  display: grid;
+  grid-template-columns: 1.35rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+  max-inline-size: 34rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--steel);
+  border-radius: 0.7rem;
+}
+.signal::before {
+  content: '';
+  grid-row: 1 / 3;
+  align-self: center;
+  display: grid;
+  place-content: center;
+  inline-size: 1.35rem;
+  block-size: 1.35rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.signal[data-tone='ok']::before { content: '✓'; content: '✓' / ''; border-color: var(--white); background: var(--white); color: #000; }
+.signal[data-tone='alert'] { border-color: var(--chalk); }
+.signal[data-tone='alert']::before { content: '!'; content: '!' / ''; border-color: var(--white); color: var(--white); }
+.signal[data-tone='alert'] p { color: var(--white); }
+.signal p { min-block-size: 2lh; line-height: 1.4; }
+
+/* Lida de longe, com as mãos ocupadas. A altura fixa em linhas evita que os botões pulem. */
+.instruction {
+  min-block-size: 2lh;
+  margin-block: 0 1.1rem;
+  color: var(--white);
+  font-size-adjust: from-font;
+  font-family: 'Anybody Variable', 'Hanken Grotesk Variable', sans-serif;
+  font-size: clamp(1.6rem, 1.1rem + 2.1vw, 3rem);
+  font-weight: 640;
+  font-stretch: 96%;
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+.ribbon {
+  display: flex;
+  gap: 0.1rem;
+  margin-inline: calc(-1 * var(--edge));
+  padding: 0 var(--edge);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+  min-block-size: 2.25rem;
+  color: var(--chalk);
+  font-size-adjust: from-font;
+  font-family: 'Anybody Variable', sans-serif;
+  font-size: 1.0625rem;
+  font-weight: 560;
+}
+.ribbon li {
+  flex: none;
+  min-inline-size: 2.25rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.45rem;
+  text-align: center;
+}
+/* Virar o cubo não conta como movimento: aparece mais leve, entre os giros. */
+.ribbon .rotation { font-weight: 380; font-style: italic; }
+.ribbon .done { color: var(--line); }
+.ribbon [aria-current] { background: var(--chalk); color: #000; }
+
+button, summary {
+  vertical-align: top;
+  min-block-size: var(--target);
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: var(--graphite);
+  color: var(--chalk);
+  font: inherit;
+  font-weight: 560;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms var(--ease-out), background-color 140ms ease, opacity 200ms ease;
+}
+button:active:not(:disabled) { transform: scale(0.97); }
+button:disabled { color: var(--line); cursor: default; }
+:focus-visible { outline: 2px solid var(--chalk); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  button:hover:not(:disabled) { background: var(--steel); }
+  .primary:hover:not(:disabled) { background: var(--white); }
+}
+
+/* Com letra muito grande, os botões passam para outra linha em vez de alargar a página. */
+.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.controls button { flex: 1 1 4.25rem; min-block-size: min(3.5rem, 56px); padding-inline: 0.25rem; }
+.controls .primary { flex-grow: 1.6; }
+.primary { background: var(--chalk); color: #000; font-weight: 680; }
+.primary:disabled { background: var(--graphite); }
+
+.quiet, summary { background: none; color: var(--ash); }
+a.quiet { display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: 1rem; font-weight: 560; text-decoration: none; }
+/* Ajustes: separados do passo, menores e sem disputar atenção. */
+.options { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin-inline-start: -1rem; font-size: 0.9375rem; }
+[data-panel='guide'] .options:not(#simulation) { position: relative; padding-block-start: 0.75rem; }
+[data-panel='guide'] .options:not(#simulation)::before { content: ''; position: absolute; inset: 0 0 auto 1rem; border-block-start: 1px solid var(--steel); }
+details { flex: 0 1 auto; }
+details[open] { flex-basis: 100%; }
+summary { inline-size: fit-content; line-height: 1.75rem; }
+.turns { display: grid; grid-template-columns: repeat(9, minmax(var(--target), 1fr)); gap: 0.25rem; padding: 0.25rem 0 0 1rem; }
+.turns button { padding: 0; }
+
+.instruction.short { min-block-size: 0; margin-block: 0 0.5rem; }
+.hold { max-inline-size: 48ch; margin-block-end: 1.1rem; color: var(--chalk); }
+.lesson { max-inline-size: 52ch; line-height: 1.45; }
+#lesson-text { min-block-size: 2lh; }
+#scan-detail { margin-block-end: 1rem; }
+.method { margin-inline-start: -1rem; }
+/* A sequência para decorar, separada dos giros que só preparam. */
+.ribbon .formula { text-decoration: underline 2px; text-underline-offset: 0.35em; }
+/* Com uma lição na tela, há mais para ler: a instrução cede um pouco de espaço. */
+[data-lesson] .instruction { min-block-size: 2lh; font-size: clamp(1.45rem, 1rem + 1.6vw, 2.4rem); }
+.keys { display: none; align-self: center; padding-inline: 1rem; color: var(--ash); font-size: 0.875rem; }
+@media (hover: hover) and (pointer: fine) { .keys { display: block; } }
+.message { white-space: pre-line; max-inline-size: 60ch; }
+.message + button { margin-block-start: 0.75rem; }
+.controls.two .primary { flex-grow: 1.3; }
+.choice { max-inline-size: 100%; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-block-size: var(--target); padding-inline: 1rem; color: var(--ash); }
+input[type='checkbox'] { inline-size: 1.15rem; block-size: 1.15rem; margin: 0; }
+select, input[type='number'] {
+  min-block-size: 2.25rem;
+  min-inline-size: 0;
+  max-inline-size: min(15rem, 100%);
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--graphite);
+  color: var(--chalk);
+  font: inherit;
+}
+
+/* Visor: o quadro inteiro da câmera. O escurecimento é apenas visual. */
+.camera { display: grid; place-items: center; min-inline-size: 0; container-type: size; --aspect: 1.7778; }
+.viewfinder {
+  position: relative;
+  inline-size: min(100cqi, 100cqb * var(--aspect));
+  aspect-ratio: var(--aspect);
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--graphite);
+}
+.optics { position: absolute; inset: 0; }
+.mirrored .optics { transform: scaleX(-1); }
+.camera:not([data-active]) .optics { visibility: hidden; }
+.optics > * { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.optics video { object-fit: cover; filter: brightness(0.75); }
+
+/* No guia, o vídeo vira uma janela pequena no canto do cubo 3D. */
+body[data-screen='guide'] :is(.camera, .stage) { grid-area: 1 / 1; }
+body[data-screen='guide'] .camera {
+  --width: clamp(15rem, 18vw, 24rem);
+  z-index: 2;
+  place-self: end start;
+  inline-size: var(--width);
+  block-size: min(var(--width) / var(--aspect), 13rem);
+  margin: 1.25rem;
+}
+body[data-screen='guide'] .viewfinder { border-radius: 0.6rem; }
+body[data-screen='guide']:not([data-tracking]) .camera, body[data-screen='guide'] .camera-off { display: none; }
+
+.tally { margin-block-end: 0.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; }
+.faces { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.faces li { inline-size: 1.5rem; block-size: 1.5rem; border: 2px solid var(--sticker); border-radius: 0.3rem; opacity: 0.55; }
+.faces .read { background: var(--sticker); opacity: 1; }
+
+.camera-off { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; text-align: center; color: var(--ash); }
+.camera-off p { max-inline-size: 34ch; text-wrap: balance; }
+
+/* Enquanto a câmera lê, o cubo 3D também emite menos luz. */
+.cube canvas { transition: filter 300ms ease; }
+body[data-screen='scan'] .cube canvas { filter: brightness(0.7); }
+
+.net { display: grid; grid-template: repeat(9, 1fr) / repeat(12, 1fr); gap: 2px; aspect-ratio: 12 / 9; inline-size: 100%; max-inline-size: 27rem; }
+.net button, .palette button {
+  position: relative;
+  min-block-size: 0;
+  min-inline-size: 0;
+  padding: 0;
+  border-radius: 22%;
+  background: var(--sticker);
+}
+.net button::after { content: ''; position: absolute; inset: 0; margin: auto; border-radius: 50%; }
+.net .doubtful::after { inline-size: 30%; block-size: 30%; background: #000; outline: 1.5px solid #fff; }
+.net .wrong { outline: 2px solid var(--chalk); outline-offset: -1px; z-index: 1; }
+.net .center { border-radius: 50%; }
+.net [aria-pressed='true'] { outline: 3px solid #fff; outline-offset: 1px; z-index: 2; }
+.palette { display: grid; grid-template-columns: repeat(auto-fill, var(--target)); gap: 0.5rem; margin-block: 0.5rem; }
+.palette button { block-size: var(--target); }
+.palette button:disabled { opacity: 0.25; }
+.palette [aria-pressed='true']:not(:disabled) { outline: 3px solid var(--chalk); outline-offset: 2px; }
+.editor > .quiet { margin-inline-start: -1rem; }
+
+.debug { padding: 1.5rem var(--edge) 3rem; border-block-start: 1px solid var(--steel); font-size: 0.875rem; }
+.debug > * + * { margin-block-start: 1rem; }
+.debug h2 { font-size: 1.25rem; }
+.limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.5rem 1.5rem; }
+.limits label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.limits input { inline-size: 5.5rem; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.2rem 1rem 0.2rem 0; text-align: start; white-space: nowrap; }
+th { color: var(--ash); font-weight: 500; }
+td i { display: block; inline-size: 1.5rem; block-size: 1rem; border-radius: 0.2rem; }
+.low td { color: #fff; font-weight: 700; }
+
+body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem, 1fr) auto / minmax(0, 1fr); padding-block-start: max(0.75rem, env(safe-area-inset-top)); }
+
+@media (max-width: 47.99rem) {
+
+  .panel { gap: 1rem; }
+  .turns { grid-template-columns: repeat(6, 1fr); }
+}
+
+@media (min-width: 48rem) {
+  .app { grid-template: minmax(0, 1fr) / minmax(0, 1.35fr) minmax(20rem, 1fr); }
+  .stage-action { inset-block-end: 1.5rem; }
+  body[data-screen='scan'] .app {
+    grid-template: minmax(16rem, 1fr) auto / minmax(0, 1.5fr) minmax(0, 1fr);
+    padding: 1.5rem 0 0 var(--edge);
+  }
+  body[data-screen='scan'] .panel {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1.4fr) minmax(18rem, 1fr);
+    gap: 0.5rem 3rem;
+    padding-inline-end: var(--edge);
+  }
+  body[data-screen='scan'] .step { grid-row: 1 / 3; }
+  body[data-screen='scan'] .instruction { min-block-size: 0; }
+  body[data-screen='scan'] .controls { align-self: end; }
+  .panel { padding-inline-start: 0; }
+  .ribbon { flex-wrap: wrap; margin-inline: -0.4rem; padding: 0; }
+}
+
+/* Celular deitado: pouco espaço vertical. */
+@media (max-height: 30rem) and (min-width: 40rem) {
+  .app { grid-template: minmax(0, 1fr) / 1fr 1fr; }
+  .panel { gap: 0.75rem; padding-inline-start: 0; }
+  .instruction { font-size: 1.5rem; min-block-size: 2lh; }
+  .ribbon { flex-wrap: nowrap; }
+  .block, .hold, .progress { margin-block-end: 0.6rem; }
+  .instruction { margin-block-end: 0.6rem; }
+  .grip div::before { inline-size: 1.5rem; block-size: 1.5rem; }
+  .signal { padding: 0.45rem 0.7rem; }
+  body[data-screen='guide'] .panel { padding-block: 0.5rem; }
+  body[data-screen='guide'] .camera { --width: 8rem; margin: 0.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button { transition-property: background-color, opacity; }
+  .bar i::after { transition: none; }
+  button:active:not(:disabled) { transform: none; }
+}
+
+/* Celular em pé: os botões ficam sempre ao alcance do polegar. */
+@media (max-width: 47.99rem) {
+  .panel .controls {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 3;
+    padding-block: 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+    background: var(--black);
+  }
+  body[data-screen='scan'] .app { grid-template-rows: minmax(13rem, 38dvh) minmax(7.5rem, 1fr) auto; }
+  body[data-screen='scan'] .panel { gap: 0.5rem; padding-block-start: 0.5rem; }
+  body[data-screen='scan'] .instruction { min-block-size: 2lh; margin-block: 0 0.25rem; font-size: 1.45rem; }
+  body[data-screen='scan'] .step { line-height: 1.35; }
+  .controls button { font-size: 0.95rem; }
+  body[data-screen='guide'] .camera { --width: 5.25rem; block-size: min(var(--width) / var(--aspect), 7rem); margin: max(0.75rem, env(safe-area-inset-top)) 0.75rem; place-self: start end; place-items: start end; }
+  body[data-screen='guide'] .panel { gap: 0.75rem; padding-block-start: 0; }
+  .block, .hold, .progress { margin-block-end: 0.8rem; }
+  body[data-screen='guide'] .instruction { margin-block-end: 0.8rem; }
+  .grip { gap: 0.5rem 1rem; }
+  .grip div { column-gap: 0.5rem; }
+  .grip div::before { inline-size: 2rem; block-size: 2rem; }
+  .grip dt { font-size: 0.8125rem; }
+  .grip dd { font-size: 1rem; }
+}
+
+/* Notebook: tudo do passo cabe na tela, sem rolar. */
+@media (min-width: 48rem) and (min-height: 30.01rem) and (max-height: 54rem) {
+  .panel { gap: 0.9rem; }
+  .block, .hold, .progress { margin-block-end: 0.8rem; }
+  .instruction { margin-block-end: 0.8rem; }
+  .signal { padding-block: 0.5rem; }
+  .net { max-inline-size: min(27rem, 52dvh); }
+}
+
+/* Celular deitado, no guia: o texto rola; o cubo, o vídeo e os botões ficam. */
+@media (max-height: 30rem) and (min-width: 40rem) {
+  body[data-screen='guide'] .stage { position: sticky; inset-block-start: 0; block-size: 100dvh; }
+  body[data-screen='guide'] .camera { position: sticky; inset-block-start: 0.5rem; place-self: start; }
+  body[data-screen='guide'] .panel { gap: 0.4rem; align-content: start; }
+  body[data-screen='guide'] .controls { position: sticky; inset-block-end: 0; z-index: 3; padding-block: 0.4rem; background: var(--black); }
+  .controls button { min-block-size: var(--target); }
+  #grip-label { display: none; }
+  .block, .hold, .progress { margin-block-end: 0.45rem; }
+  .instruction, [data-lesson] .instruction { min-block-size: 0; margin-block-end: 0.45rem; font-size: 1.3rem; }
+  .lesson { line-height: 1.35; }
+  .signal p { min-block-size: 1lh; }
+}
+
+/* Com mouse, os ajustes podem ser mais baixos; no toque, ficam com 44 px. */
+@media (pointer: fine) and (min-width: 48rem) and (max-height: 54rem) { .options, .choice { --target: 2.25rem; } }
+@media (pointer: coarse) { select { min-block-size: var(--target); } }
+
+.options.more { padding-inline-start: 1rem; }
+
+/* A fita de giros não mostra barra de rolagem: a ponta esmaecida diz que há mais. */
+.ribbon {
+  --mask: linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
+  -webkit-mask: var(--mask);
+  mask: var(--mask);
+}
+
+/* Os botões fixos embaixo não podem cobrir o item em foco. */
+@media (max-width: 47.99rem), (max-height: 30rem) { html { scroll-padding-block-end: 5.5rem; } }
+
+/* Alto contraste do sistema: fundos somem, então o estado passa para bordas e as cores do cubo ficam. */
+@media (forced-colors: active) {
+  .grip div::before, .faces li, .net button, .palette button { forced-color-adjust: none; }
+  button, .bar i { border: 1px solid ButtonText; }
+  .bar i::after { forced-color-adjust: none; background: Highlight; }
+  .primary, .ribbon [aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

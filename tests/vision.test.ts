@@ -1,0 +1,531 @@
+import { describe, expect, it } from 'vitest'
+import { FACES, centerIndex, type Face } from '../src/cube/geometry'
+import { applyMoves, parseMoves } from '../src/cube/moves'
+import { randomMoves, randomState, seededRandom, type Random } from '../src/cube/scramble'
+import { SOLVED } from '../src/cube/state'
+import { validate } from '../src/cube/validate'
+import { SEEN_CELLS, assemble, viewState, type Turn } from '../src/scan/orientation'
+import { LiveReader } from '../src/scan/reader'
+import { ScanSession } from '../src/scan/session'
+import { assign, classify, byFace, guess, isSkin, nameColors, type ByFace } from '../src/vision/classify'
+import { rgbToLab, type Rgb } from '../src/vision/color'
+import { detectFace, rectify } from '../src/vision/detect'
+import { SteadyFinder } from '../src/vision/steady'
+import { makeSample, readFace, type Pixels } from '../src/vision/sample'
+
+/** Refletância aproximada (linear) dos adesivos. */
+const PAINT: ByFace<Rgb> = {
+  U: [0.62, 0.62, 0.6], R: [0.42, 0.02, 0.025], F: [0.02, 0.27, 0.07],
+  D: [0.65, 0.52, 0.03], L: [0.75, 0.13, 0.02], B: [0.015, 0.06, 0.36],
+}
+const gamma = (v: number) => 255 * Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+const between = (random: Random, low: number, high: number) => low + (high - low) * random()
+
+interface Scene { readonly faceLight: number; readonly stickerLight: number; readonly warm: number; readonly haze: number }
+/** Simula a câmera: luz por face, sombra por adesivo, luz amarelada e véu de reflexo. */
+function photograph(state: string, random: Random, { faceLight, stickerLight, warm, haze }: Scene): Rgb[] {
+  const exposure = FACES.map(() => between(random, 1 - faceLight, 1 + faceLight))
+  const tint = [1 + warm, 1, 1 - warm]
+  return [...state].map((color, i) => {
+    const light = exposure[Math.floor(i / 9)]! * between(random, 1 - stickerLight, 1 + stickerLight)
+    const veil = random() * haze
+    return PAINT[color as Face].map((p, k) => gamma((p * light + veil) * tint[k]!) + between(random, -3, 3)) as unknown as Rgb
+  })
+}
+
+/** Desenha uma face como imagem, com emendas escuras. */
+function drawFace(colors: readonly Rgb[], paint?: (x: number, y: number) => Rgb | null, seam: Rgb = [15, 15, 15]): Pixels {
+  const size = 192
+  const data = new Uint8ClampedArray(size * size * 4)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const inCell = (v: number) => Math.abs((v % 64) - 32) < 28
+    const rgb = paint?.(x, y) ?? (inCell(x) && inCell(y) ? colors[Math.floor(y / 64) * 3 + Math.floor(x / 64)]! : seam)
+    data.set([...rgb, 255], (y * size + x) * 4)
+  }
+  return { data, width: size, height: size }
+}
+
+describe('cor', () => {
+  it('converte para Lab como as tabelas de referência', () => {
+    const close = (rgb: Rgb, lab: number[]) => rgbToLab(rgb).forEach((v, i) => expect(v).toBeCloseTo(lab[i]!, 0))
+    close([255, 255, 255], [100, 0, 0])
+    close([255, 0, 0], [53.24, 80.09, 67.2])
+    close([0, 0, 255], [32.3, 79.19, -107.86])
+    close([0, 0, 0], [0, 0, 0])
+  })
+  it('atribuição encontra o menor custo total', () => {
+    const random = seededRandom(3)
+    const orders = (n: number[]): number[][] => (n.length < 2 ? [n] : n.flatMap((x) => orders(n.filter((y) => y !== x)).map((r) => [x, ...r])))
+    for (let run = 0; run < 50; run++) {
+      const cost = Array.from({ length: 5 }, () => Array.from({ length: 5 }, random))
+      const total = (order: number[]) => order.reduce((s, c, r) => s + cost[r]![c]!, 0)
+      expect(total(assign(cost))).toBeCloseTo(Math.min(...orders([0, 1, 2, 3, 4]).map(total)), 10)
+    }
+  })
+})
+
+describe('leitura de uma face', () => {
+  const colors = [...'URFDLBURF'].map((c) => PAINT[c as Face].map(gamma) as unknown as Rgb)
+  const matches = (pixels: Pixels) => readFace(pixels).samples.forEach((s, i) =>
+    s.rgb.forEach((v, k) => expect(Math.abs(v - colors[i]![k]!)).toBeLessThan(2)))
+  it('lê as 9 cores na ordem natural', () => matches(drawFace(colors)))
+  it('ignora um reflexo que cobre parte do adesivo', () => {
+    matches(drawFace(colors, (x, y) => (Math.hypot(x - 26, y - 26) < 14 ? [255, 255, 255] : null)))
+  })
+  it('ignora um logotipo no centro', () => {
+    matches(drawFace(colors, (x, y) => (Math.hypot(x - 96, y - 96) < 12 ? [10, 20, 200] : null)))
+  })
+})
+
+describe('classificação dos 54 adesivos', () => {
+  const run = (scene: Scene, seed: number) => {
+    const random = seededRandom(seed)
+    let wrong = 0
+    for (let i = 0; i < 150; i++) {
+      const state = randomState(random)
+      if (classify(photograph(state, random, scene).map(rgbToLab)).state !== state) wrong++
+    }
+    return wrong
+  }
+  it.each([
+    ['luz uniforme', { faceLight: 0.05, stickerLight: 0.05, warm: 0, haze: 0 }],
+    ['cada face com uma exposição', { faceLight: 0.4, stickerLight: 0.12, warm: 0, haze: 0.01 }],
+    ['luz amarelada', { faceLight: 0.2, stickerLight: 0.12, warm: 0.3, haze: 0.01 }],
+    ['luz azulada', { faceLight: 0.2, stickerLight: 0.12, warm: -0.25, haze: 0.01 }],
+    ['véu de reflexo', { faceLight: 0.2, stickerLight: 0.1, warm: 0.1, haze: 0.05 }],
+  ])('acerta 150 cubos simulados com %s', (_, scene) => {
+    expect(run(scene, 11)).toBe(0)
+  })
+  it('sempre devolve 9 de cada cor e mantém os centros', () => {
+    const random = seededRandom(12)
+    for (let i = 0; i < 50; i++) {
+      const { state } = classify(Array.from({ length: 54 }, () => rgbToLab([random() * 255, random() * 255, random() * 255])))
+      for (const f of FACES) {
+        expect([...state].filter((c) => c === f)).toHaveLength(9)
+        expect(state[centerIndex(f)]).toBe(f)
+      }
+    }
+  })
+  it('dá pouca confiança a um adesivo entre duas cores', () => {
+    const labs = [...SOLVED].map((c) => rgbToLab(PAINT[c as Face].map(gamma) as unknown as Rgb))
+    labs[9] = rgbToLab([0, 1, 2].map((k) => gamma((PAINT.R[k]! + PAINT.L[k]!) / 2)) as unknown as Rgb)
+    const { confidence } = classify(labs)
+    expect(confidence[9]).toBeLessThan(0.4)
+    expect(confidence[10]).toBeGreaterThan(0.8)
+  })
+  it('dá nome às cores dos centros, mesmo com poucas faces lidas', () => {
+    const lab = (f: Face) => rgbToLab(PAINT[f].map(gamma) as unknown as Rgb)
+    expect(nameColors(['L', 'R', 'D'].map((f) => lab(f as Face)))).toEqual(['L', 'R', 'D'])
+    expect(nameColors(FACES.map(lab))).toEqual([...FACES])
+  })
+})
+
+const photo = (letters: string) => [...letters].map((c) => PAINT[c as Face].map(gamma) as unknown as Rgb)
+const shuffle = <T>(items: readonly T[], random: Random) =>
+  items.map((v) => [random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v)
+
+describe('montagem das faces', () => {
+  it('descobre o giro de cada face em 300 cubos sorteados', () => {
+    const random = seededRandom(21)
+    let several = 0
+    for (let i = 0; i < 300; i++) {
+      const cube = randomState(random)
+      const turns = byFace(() => Math.floor(random() * 4) as Turn)
+      const { possible, layouts } = assemble(byFace((f) => SEEN_CELLS[f][turns[f]]!.map((s) => cube[s]!)), byFace(() => 0))
+      expect(possible).toBe(true)
+      expect(layouts.map((l) => l.state)).toContain(cube)
+      if (layouts.length > 1) several++
+    }
+    expect(several).toBeLessThan(6)
+  })
+  it('com um adesivo errado, ainda acerta quase todos os giros', () => {
+    const random = seededRandom(22)
+    let right = 0
+    for (let i = 0; i < 100; i++) {
+      const cube = randomState(random)
+      const turns = byFace(() => Math.floor(random() * 4) as Turn)
+      const seen = byFace((f) => SEEN_CELLS[f][turns[f]]!.map((s) => cube[s]!))
+      seen.R[0] = FACES.find((f) => f !== seen.R[0])!
+      const result = assemble(seen, byFace(() => 0))
+      expect(result.possible).toBe(false)
+      if (FACES.every((f) => result.layouts[0].turns[f] === turns[f])) right++
+    }
+    expect(right).toBeGreaterThan(95)
+  })
+  it('no cubo resolvido, qualquer giro serve', () => {
+    expect(assemble(byFace((f) => Array(9).fill(f)), byFace(() => 0))).toMatchObject({ possible: true, layouts: [{ state: SOLVED }] })
+  })
+})
+
+describe('sessão de leitura', () => {
+  it.each([true, false])('reconstrói o cubo e a posição na mão, com viradas livres (câmera de frente: %s)', (facesUser) => {
+    const random = seededRandom(23)
+    for (let run = 0; run < 60; run++) {
+      const cube = randomState(random)
+      const session = new ScanSession()
+      let hands = cube
+      const seen = new Set<string>()
+      while (seen.size < 6 || random() < 0.5) {
+        const camera = facesUser ? applyMoves(hands, parseMoves('y2')) : hands
+        session.observe(photo(camera.slice(18, 27)).map((rgb) => makeSample(rgb)))
+        seen.add(camera[22]!)
+        if (seen.size === 6 && random() < 0.5) break
+        hands = applyMoves(hands, parseMoves(shuffle(['x', "x'", 'y', "y'", 'z', 'y z', "x z'"], random)[0]!))
+        if (seen.size === 6) continue
+      }
+      // O laço pode ter virado o cubo depois da última leitura: mostra de novo.
+      const camera = facesUser ? applyMoves(hands, parseMoves('y2')) : hands
+      session.observe(photo(camera.slice(18, 27)).map((rgb) => makeSample(rgb)))
+      expect(session.possible).toBe(true)
+      if (session.pending) continue
+      expect(session.state).toBe(cube)
+      expect(validate(session.state)).toEqual({ valid: true })
+      expect(viewState(cube, session.userHolding(facesUser))).toBe(hands)
+    }
+  })
+  it('desfaz a ambiguidade de cubos pouco embaralhados com perguntas', () => {
+    const random = seededRandom(25)
+    let asked = 0
+    for (let run = 0; run < 80; run++) {
+      const cube = applyMoves(SOLVED, randomMoves(3, random))
+      const session = new ScanSession()
+      const show = (f: Face, turn: Turn) =>
+        session.observe(photo(SEEN_CELLS[f][turn]!.map((s) => cube[s]!).join('')).map((rgb) => makeSample(rgb)))
+      for (const f of shuffle(FACES, random)) show(f, Math.floor(random() * 4) as Turn)
+      for (let i = 0; i < 12 && session.pending; i++) {
+        asked++
+        const { face, up } = session.pending
+        expect(up).not.toBe(face)
+        // Passa por outra face antes, como quem ainda está virando o cubo.
+        const other = FACES.find((f) => f !== face && f !== session.pending!.up)!
+        show(other, Math.floor(random() * 4) as Turn)
+        if (session.pending) show(session.pending.face, 0)
+      }
+      expect(session.finished).toBe(true)
+      expect(session.state).toBe(cube)
+    }
+    expect(asked).toBeGreaterThan(20)
+  })
+  it('mostra o que já foi lido, relê a mesma face e aceita correções', () => {
+    const session = new ScanSession()
+    expect(session.state).toBe('?'.repeat(54))
+    const show = (letters: string) => session.observe(photo(letters).map((rgb) => makeSample(rgb)))
+    expect(show('RRRRFRRRR')).toMatchObject({ face: 'F', isNew: true, rotation: null })
+    expect(session.state.slice(18, 27)).toBe('RRRRFRRRR')
+    expect(show('RRRRFRRRB')).toMatchObject({ face: 'F', isNew: false })
+    expect(session.state.slice(18, 27)).toBe('RRRRFRRRB')
+    expect(show('DDDDRDDDD')).toMatchObject({ face: 'R', isNew: true, rotation: { base: 'y', turns: 1 } })
+    expect(session.count).toBe(2)
+    expect(session.missing).toEqual(['U', 'D', 'L', 'B'])
+  })
+  it('uma correção manual vale até a face ser relida', () => {
+    const cube = randomState(seededRandom(24))
+    const session = new ScanSession()
+    const show = (f: number) => session.observe(photo(cube.slice(f * 9, f * 9 + 9)).map((rgb) => makeSample(rgb)))
+    for (let f = 0; f < 6; f++) show(f)
+    const wrong = FACES.find((f) => f !== cube[18])!
+    session.correct(18, wrong)
+    expect(session.state[18]).toBe(wrong)
+    expect(session.possible).toBe(false)
+    expect(() => session.correct(22, 'L')).toThrow('centros')
+    show(2)
+    expect(session.state).toBe(cube)
+  })
+})
+
+describe('luz quente, com vermelho e laranja parecidos', () => {
+  const WARM: Record<Face, Rgb> = {
+    U: [222, 215, 205], R: [230, 70, 42], F: [54, 139, 79], D: [237, 222, 110], L: [253, 112, 35], B: [30, 80, 150],
+  }
+  /** Face de centro vermelho, medida numa captura em que ele aparecia como laranja. */
+  const RED_FACE: readonly Rgb[] = [
+    [40, 144, 62], [40, 137, 62], [229, 220, 221], [228, 52, 18], [228, 60, 26], [32, 90, 168], [236, 220, 92], [28, 92, 173], [30, 92, 173],
+  ]
+  it('reconhece o vermelho real já na primeira face, em luzes diferentes', () => {
+    const random = seededRandom(72)
+    let right = 0
+    for (let i = 0; i < 500; i++) {
+      const light = 0.75 + random() * 0.33
+      const cast = [0, 1, 2].map(() => 1 + (random() - 0.5) * 0.1)
+      const session = new ScanSession()
+      session.observe(RED_FACE.map((rgb) => makeSample(rgb.map((v, k) => Math.min(254, v * light * cast[k]!)) as unknown as Rgb)))
+      if (session.state.slice(9, 18) === 'FFURRBDBB') right++
+    }
+    expect(right).toBeGreaterThanOrEqual(490)
+  })
+  /** Medida em outra captura, em que o laranja aparecia como vermelho. */
+  const GREEN_FACE: readonly Rgb[] = [
+    [254, 125, 35], [35, 131, 59], [244, 59, 28], [236, 59, 28], [36, 139, 64], [236, 56, 27], [243, 236, 243], [39, 141, 76], [233, 59, 29],
+  ]
+  it('um centro lido errado não troca vermelho e laranja nas faces seguintes', () => {
+    const SKIN: readonly Rgb[] = [[215, 130, 100], [180, 110, 80], [197, 134, 118], [242, 170, 146], [180, 108, 48]]
+    const face = (letters: string) => [...letters].map((c) => makeSample(WARM[c as Face]))
+    for (const skin of SKIN) for (const before of [[], ['BDRFRUDLB'], ['UFDBLFRUD'], ['BDRFRUDLB', 'UFDBLFRUD']])
+      for (const [real, letters] of [[GREEN_FACE, 'LFRRFRUFR'], [RED_FACE, 'FFURRBDBB']] as const) {
+        const session = new ScanSession()
+        const wrong = face('LUFLBDRFD')
+        wrong[4] = makeSample(skin)
+        session.observe(wrong)
+        before.forEach((f) => session.observe(face(f)))
+        const samples = real.map((rgb) => makeSample(rgb))
+        const palette = session.paletteFor(samples)
+        expect(samples.map((s) => guess(s.lab, palette)).join(''), `${skin} ${before}`).toBe(letters)
+      }
+  })
+  it('reconhece um dedo sobre o centro, sem confundir com adesivos', () => {
+    for (const skin of [[215, 130, 100], [180, 110, 80], [197, 134, 118], [242, 170, 146], [236, 175, 152]] as const)
+      expect(isSkin(rgbToLab(skin)), String(skin)).toBe(true)
+    for (const rgb of [...GREEN_FACE, ...RED_FACE, ...Object.values(WARM)]) for (const light of [0.6, 0.8, 1, 1.2])
+      expect(isSkin(rgbToLab(rgb.map((v) => Math.min(254, v * light)) as unknown as Rgb)), `${rgb} ${light}`).toBe(false)
+  })
+  it('mostra vermelho e laranja certos enquanto ainda faltam faces', () => {
+    const random = seededRandom(73)
+    let wrong = 0
+    let seen = 0
+    for (let run = 0; run < 200; run++) {
+      const cube = randomState(random)
+      const session = new ScanSession()
+      for (const f of shuffle(FACES, random).slice(0, 5)) {
+        const light = 0.85 + random() * 0.17
+        const cast = [0, 1, 2].map(() => 1 + (random() - 0.5) * 0.08)
+        const letters = SEEN_CELLS[f][0]!.map((s) => cube[s] as Face)
+        session.observe(letters.map((c) => makeSample(WARM[c].map((v, k) =>
+          Math.min(254, v * light * cast[k]! + (random() - 0.5) * 6)) as unknown as Rgb)))
+        const palette = session.paletteFor([])
+        letters.forEach((c) => {
+          if (c !== 'R' && c !== 'L') return
+          seen++
+          if (guess(rgbToLab(WARM[c].map((v, k) => Math.min(254, v * light * cast[k]!)) as unknown as Rgb), palette) !== c) wrong++
+        })
+      }
+    }
+    expect(wrong / seen, `${wrong} de ${seen}`).toBeLessThan(0.01)
+  })
+  it('não registra a mesma face duas vezes quando a exposição estoura ou um dedo aparece', () => {
+    const random = seededRandom(74)
+    const total = { certo: 0, travado: 0, corTrocada: 0, vistos: 0 }
+    for (let run = 0; run < 150; run++) {
+      const cube = randomState(random)
+      const session = new ScanSession()
+      const read = (f: Face, light: number, finger: boolean) => {
+        const letters = SEEN_CELLS[f][0]!.map((s) => cube[s] as Face)
+        const cast = [0, 1, 2].map(() => 1 + (random() - 0.5) * 0.06)
+        const hidden = finger ? Math.floor(random() * 4) * 2 + 1 : -1
+        const rgb = letters.map((c, i) => (i === hidden ? [215, 160, 135] : WARM[c]).map((v, k) =>
+          Math.min(254, v * light * cast[k]! + (random() - 0.5) * 6)) as unknown as Rgb)
+        session.observe(rgb.map((c) => makeSample(c)))
+        return { letters, rgb }
+      }
+      for (const f of shuffle([...FACES, ...FACES], random)) {
+        // A câmera leva um instante para acertar a exposição depois de cada virada.
+        read(f, 1.1 + random() * 0.35, random() < 0.25)
+        const { letters, rgb } = read(f, 0.85 + random() * 0.15, false)
+        const palette = session.paletteFor([])
+        letters.forEach((c, i) => {
+          if (c !== 'R' && c !== 'L') return
+          total.vistos++
+          if (guess(rgbToLab(rgb[i]!), palette) !== c) total.corTrocada++
+        })
+      }
+      if (session.state === cube || session.pending) total.certo++
+      else total.travado++
+    }
+    expect(total.certo, JSON.stringify(total)).toBeGreaterThanOrEqual(147)
+    expect(total.corTrocada / total.vistos, JSON.stringify(total)).toBeLessThan(0.01)
+  })
+  it.each([['embaralhados', false], ['resolvidos ou quase', true]])('separa as seis faces de cubos %s, mesmo relendo', (_, easy) => {
+    const random = seededRandom(71)
+    const total = { certo: 0, faltou: 0, errado: 0 }
+    for (let run = 0; run < 200; run++) {
+      const cube = easy ? applyMoves(SOLVED, randomMoves(run % 6, random)) : randomState(random)
+      const session = new ScanSession()
+      const show = (f: Face) => {
+        const light = 0.85 + random() * 0.17
+        const cast = [0, 1, 2].map(() => 1 + (random() - 0.5) * 0.05)
+        session.observe(SEEN_CELLS[f][0]!.map((s) => makeSample(WARM[cube[s] as Face].map((v, k) =>
+          Math.min(254, v * light * cast[k]! + (random() - 0.5) * 6)) as unknown as Rgb)))
+      }
+      // Cada face aparece duas vezes, em ordem sorteada, como quem vira o cubo à vontade.
+      for (const f of shuffle([...FACES, ...FACES], random)) show(f)
+      if (!session.complete) total.faltou++
+      else if (session.state === cube || session.pending) total.certo++
+      else total.errado++
+    }
+    expect(total.certo, JSON.stringify(total)).toBeGreaterThanOrEqual(196)
+  })
+})
+
+describe('leitor ao vivo', () => {
+  const reading = (letters: string) => ({ samples: photo(letters).map((rgb) => makeSample(rgb)) })
+  it('confirma uma face depois de alguns quadros iguais', () => {
+    const reader = new LiveReader()
+    const results = [0, 66, 132, 198, 264, 330].map((t) => reader.update(reading('URFDFBURF'), t))
+    expect(results.slice(0, 5).every((r) => r === null)).toBe(true)
+    expect(results[5]).toHaveLength(9)
+  })
+  it('recomeça se as cores mudam e tolera falhas curtas', () => {
+    const reader = new LiveReader()
+    reader.update(reading('URFDFBURF'), 0)
+    reader.update(reading('URFDFBURF'), 200)
+    expect(reader.update(reading('RRFDFBURF'), 330)).toBeNull()
+    for (const t of [396, 462]) expect(reader.update(null, t)).toBeNull()
+    for (const t of [528, 594]) expect(reader.update(reading('RRFDFBURF'), t)).toBeNull()
+    expect(reader.update(reading('RRFDFBURF'), 660)).toHaveLength(9)
+  })
+})
+
+describe('detector do cubo na imagem', () => {
+  const W = 640
+  const H = 360
+  interface Shot { x: number; y: number; cell: number; angle: number; gap: number; seam: Rgb; background: (x: number, y: number) => Rgb; noise: number }
+  /** Desenha uma face com posição, tamanho e inclinação quaisquer, já com desfoque e ruído de webcam. */
+  function shoot(colors: readonly Rgb[], shot: Shot, random: Random): Pixels {
+    const raw = new Float32Array(W * H * 3)
+    const [cos, sin] = [Math.cos(shot.angle), Math.sin(shot.angle)]
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = ((x - shot.x) * cos + (y - shot.y) * sin) / shot.cell + 1.5
+      const v = ((y - shot.y) * cos - (x - shot.x) * sin) / shot.cell + 1.5
+      let rgb = shot.background(x, y)
+      if (u >= 0 && v >= 0 && u < 3 && v < 3) {
+        const edge = Math.min(u % 1, 1 - (u % 1), v % 1, 1 - (v % 1))
+        rgb = edge < shot.gap ? shot.seam : colors[Math.floor(v) * 3 + Math.floor(u)]!
+      }
+      raw.set(rgb, (y * W + x) * 3)
+    }
+    const data = new Uint8ClampedArray(W * H * 4).fill(255)
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) for (let k = 0; k < 3; k++) {
+      let sum = 0
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += raw[((y + j) * W + x + i) * 3 + k]!
+      data[(y * W + x) * 4 + k] = sum / 9 + (random() - 0.5) * 2 * shot.noise
+    }
+    return { data, width: W, height: H }
+  }
+  const room = (x: number, y: number): Rgb => {
+    if (x < 200) return [205, 203, 200]
+    const plank = Math.floor(y / 45)
+    return y % 45 < 3 ? [90, 75, 60] : [190 + (plank % 2) * 8, 170, 145]
+  }
+  const run = (random: Random, options: Partial<Shot>, letters?: string) => {
+    const face = letters ?? Array.from({ length: 9 }, () => FACES[Math.floor(random() * 6)]!).join('')
+    const cell = options.cell ?? between(random, 14, 60)
+    const shot: Shot = {
+      cell, x: between(random, cell * 2.2, W - cell * 2.2), y: between(random, Math.min(cell * 2.2, H / 2), Math.max(H - cell * 2.2, H / 2)),
+      angle: between(random, -0.35, 0.35), gap: 0.05, seam: [20, 20, 20], background: room, noise: 3, ...options,
+    }
+    const pixels = shoot(photo(face), shot, random)
+    const detection = detectFace(pixels)
+    if (!detection) return 'perdida'
+    const read = readFace(rectify(pixels, detection.lattice)).samples.map((s) =>
+      FACES.reduce((a, b) => (distance(s.rgb, a) < distance(s.rgb, b) ? a : b))).join('')
+    return read === face ? 'certa' : 'errada'
+  }
+  const distance = (rgb: Rgb, f: Face) => Math.hypot(...PAINT[f].map((p, k) => gamma(p) - rgb[k]!))
+  const tally = (seed: number, runs: number, options: (random: Random) => Partial<Shot>) => {
+    const random = seededRandom(seed)
+    const total = { certa: 0, errada: 0, perdida: 0 }
+    for (let i = 0; i < runs; i++) total[run(random, options(random))]++
+    return total
+  }
+
+  it('acha e lê cubos com moldura preta em qualquer posição', () => {
+    const total = tally(31, 120, () => ({}))
+    expect(total.certa, JSON.stringify(total)).toBeGreaterThanOrEqual(114)
+    expect(total.errada, JSON.stringify(total)).toBeLessThanOrEqual(2)
+  })
+  it('acha e lê cubos sem moldura, com emendas claras ou alaranjadas', () => {
+    const total = tally(32, 120, (random) => ({ gap: 0.035, seam: random() < 0.5 ? [120, 70, 30] : [150, 140, 130] }))
+    expect(total.certa, JSON.stringify(total)).toBeGreaterThanOrEqual(108)
+    expect(total.errada, JSON.stringify(total)).toBeLessThanOrEqual(3)
+  })
+  it('lê de longe: o cubo com um décimo da altura da imagem', () => {
+    const total = tally(33, 60, () => ({ cell: 12, noise: 2 }))
+    expect(total.certa, JSON.stringify(total)).toBeGreaterThanOrEqual(52)
+  })
+  it('acha faces quase ou toda de uma cor, comuns no fim da solução', () => {
+    const random = seededRandom(35)
+    const total = { certa: 0, errada: 0, perdida: 0 }
+    const faces = ['UUUUUUUUU', 'BBBBBBBBB', 'RRRRRRFFF', 'DDDDDDDDB', 'LLULLULLU']
+    for (let i = 0; i < 100; i++) total[run(random, { gap: 0.035, seam: [70, 65, 60] }, faces[i % 5])]++
+    expect(total.certa, JSON.stringify(total)).toBeGreaterThanOrEqual(90)
+    // Sem emenda nenhuma, uma face lisa só vale perto de onde o cubo estava.
+    const plain: Shot = { x: 300, y: 180, cell: 30, angle: 0.1, gap: 0, seam: [0, 0, 0], background: room, noise: 3 }
+    const pixels = shoot(photo('BBBBBBBBB'), plain, random)
+    const last = { center: { x: 330, y: 170 }, right: { x: 29, y: 0 }, down: { x: 0, y: 29 } }
+    expect(detectFace(pixels)).toBeNull()
+    const center = detectFace(pixels, last)!.lattice.center
+    expect(Math.hypot(center.x - 300, center.y - 180)).toBeLessThan(3)
+  })
+  it('não inventa um cubo onde não há', () => {
+    const random = seededRandom(34)
+    const nothing: Shot = { x: -999, y: 0, cell: 20, angle: 0, gap: 0, seam: [0, 0, 0], background: room, noise: 3 }
+    for (let i = 0; i < 20; i++) expect(detectFace(shoot(photo('UUUUUUUUU'), nothing, random))).toBeNull()
+  })
+  // O pior caso real: cubo liso, sem emenda visível entre adesivos iguais, na frente de pele e cabelo.
+  const person = (x: number, y: number): Rgb => {
+    const head = Math.hypot((x - 320) / 90, (y - 190) / 130)
+    if (head < 1) return y < 120 ? [38, 32, 30] : [214, 160, 136]
+    return x < 180 ? [222, 172, 150] : room(x, y)
+  }
+  it('acha o cubo quando adesivos vizinhos da mesma cor se fundem', () => {
+    const random = seededRandom(36)
+    const total = { certa: 0, errada: 0, perdida: 0 }
+    const faces = ['RRBRRBRRF', 'LLLLFBLLL', 'FFFFFFRBB', 'BBRBBRDDD', 'DDFDDFDDR']
+    for (let i = 0; i < 50; i++) total[run(random, { gap: 0, background: person, cell: between(random, 18, 60) }, faces[i % 5])]++
+    expect(total.certa, JSON.stringify(total)).toBeGreaterThanOrEqual(47)
+    expect(total.errada, JSON.stringify(total)).toBeLessThanOrEqual(1)
+  })
+  it('quando o cubo sai, não confunde o rosto com ele', () => {
+    const random = seededRandom(37)
+    const nothing: Shot = { x: -999, y: 0, cell: 20, angle: 0, gap: 0, seam: [0, 0, 0], background: person, noise: 3 }
+    for (let i = 0; i < 30; i++) {
+      const cell = between(random, 15, 55)
+      const last = { center: { x: between(random, 230, 410), y: between(random, 110, 250) }, right: { x: cell, y: 0 }, down: { x: 0, y: cell } }
+      expect(detectFace(shoot(photo('UUUUUUUUU'), nothing, random), last)).toBeNull()
+    }
+  })
+  it('o contorno não surge num quadro isolado, não pisca e some quando o cubo sai', () => {
+    const lattice = (x: number) => ({ center: { x, y: 100 }, right: { x: 30, y: 0 }, down: { x: 0, y: 30 } })
+    let seen: number | null = null
+    const finder = new SteadyFinder(() => (seen === null ? null : { lattice: lattice(seen), found: 9 }))
+    const at = (x: number | null, now: number) => { seen = x; return finder.update({ data: new Uint8Array(0), width: 0, height: 0 }, now) }
+    expect(at(100, 0).outline).toBeNull()
+    expect(at(null, 60).outline).toBeNull()
+    expect(at(101, 120).outline).not.toBeNull()
+    expect(at(null, 200).outline).not.toBeNull()
+    // Um salto para longe só vale depois de confirmado.
+    expect(at(400, 260).outline!.center.x).toBeLessThan(110)
+    expect(at(401, 320).outline!.center.x).toBeGreaterThan(390)
+    expect(at(null, 900).outline).toBeNull()
+  })
+})
+
+describe('reflexo sobre o cubo', () => {
+  /** Uma face lisa com manchas de luz branca, que chegam a cobrir mais da metade de um adesivo. */
+  const shiny = (letters: string, random: Random): Pixels => {
+    const size = 96
+    const data = new Uint8ClampedArray(size * size * 4).fill(255)
+    const spots = [...letters].map((_, i) => ({
+      x: ((i % 3) + 0.5 + (random() < 0.5 ? -0.3 : 0.3)) * 32, y: (Math.floor(i / 3) + 0.5 + (random() - 0.5) * 0.4) * 32,
+      w: 8 + random() * 8, h: 7 + random() * 9, light: 0.3 + random() * 0.4,
+    }))
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const cell = Math.floor(y / 32) * 3 + Math.floor(x / 32)
+        const { x: sx, y: sy, w, h, light } = spots[cell]!
+        const veil = Math.hypot((x - sx) / w, (y - sy) / h) < 1 ? light : 0
+        PAINT[letters[cell] as Face].map(gamma).forEach((v, k) => { data[(y * size + x) * 4 + k] = v + (255 - v) * veil + (random() - 0.5) * 6 })
+      }
+    return { data, width: size, height: size }
+  }
+  it('lê a cor do adesivo, e não a do brilho', () => {
+    const random = seededRandom(81)
+    const errors: string[] = []
+    for (let i = 0; i < 1000; i++) {
+      const letters = Array.from({ length: 9 }, () => FACES[Math.floor(random() * 6)]!).join('')
+      const read = readFace(shiny(letters, random)).samples
+      const clean = byFace((f) => rgbToLab(PAINT[f].map(gamma) as unknown as Rgb))
+      read.forEach((s, k) => { const g = guess(s.lab, clean); if (g !== letters[k]) errors.push(`${letters[k]}>${g}`) })
+    }
+    expect(errors.length / 9000, errors.slice(0, 12).join(' ')).toBeLessThan(0.005)
+  })
+})
