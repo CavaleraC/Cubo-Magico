@@ -7,15 +7,18 @@ import { STAGES, type GuidedMove } from '../guide/lesson'
 import { centersAt, isRotation, physicalTurns, progressAt } from '../guide/plan'
 import { STICKER_COLORS } from '../render3d/model'
 import { LiveReader } from '../scan/reader'
+import { viewState } from '../scan/orientation'
+import type { ScanSession } from '../scan/session'
 import { applyVerdict, cameraCenter, plan } from '../track/follow'
+import { Reread } from '../track/reread'
 import { Tracker, faceToShow, type Situation, type Verdict } from '../track/tracker'
-import type { ByFace } from '../vision/classify'
+import { isSkin, type ByFace } from '../vision/classify'
 import type { Lab } from '../vision/color'
 import { rectify } from '../vision/detect'
 import { SteadyFinder } from '../vision/steady'
-import { readFace, type Pixels } from '../vision/sample'
+import { readFace, type Pixels, type Sample } from '../vision/sample'
 import type { App } from './app'
-import { capitalize, element, hintOverflow, setSignal, setText, type Tone } from './dom'
+import { capitalize, element, hintOverflow, joinWords, setSignal, setText, type Tone } from './dom'
 import type { FrameClient, Viewfinder } from './viewfinder'
 
 /** Sem ver o cubo por este tempo, o aviso vira uma dica. */
@@ -33,6 +36,9 @@ export class GuideScreen implements FrameClient {
   private tracker: Tracker | null = null
   private readonly reader = new LiveReader()
   private readonly finder = new SteadyFinder()
+  private readonly reread = new Reread()
+  /** Onde o guia estava antes de começar a reler o cubo. */
+  private resume: { state: string; steps: readonly GuidedMove[] } | null = null
   private seenAt = 0
   private since = 0
   private verdict: Verdict = { kind: 'same' }
@@ -130,6 +136,7 @@ export class GuideScreen implements FrameClient {
   close() {
     this.request++
     this.tracker = null
+    this.reread.stop()
     delete document.body.dataset.tracking
     if (this.viewfinder.client === this) this.viewfinder.client = null
   }
@@ -147,7 +154,13 @@ export class GuideScreen implements FrameClient {
   }
 
   private stopTracking() {
+    // Sem a câmera não há como terminar a releitura: volta para onde estava.
+    const resume = this.reread.session && this.resume
     this.close()
+    if (resume) {
+      this.app.player.load(resume.state)
+      this.app.player.setSteps(resume.steps)
+    }
     this.viewfinder.stop()
     this.renderStatus()
   }
@@ -195,12 +208,50 @@ export class GuideScreen implements FrameClient {
       viewfinder.drawRotation(current, outline, this.app.cameraFacesUser)
     if (detection) this.seenAt = now
     const samples = this.reader.update(reading, now)
-    if (samples && tracker && this.app.player.current) {
+    if (samples && this.reread.session) this.readAgain(this.reread.session, samples, now)
+    else if (samples && tracker && this.app.player.current) {
       const { situation } = this
       this.verdict = tracker.observe(samples, situation, now)
+      const lost = this.reread.notice(this.verdict, tracker.stranger, samples)
       if (this.verdict.kind === 'follow') this.follow(this.verdict, situation, now)
+      if (lost) {
+        this.request++
+        this.resume = { state: situation.state, steps: this.app.player.steps.slice(this.app.player.index) }
+        this.showReread(this.reread.session!)
+      }
     }
     this.renderStatus()
+  }
+
+  /** O modelo mostra as faces conforme são lidas, do jeito que a pessoa segura o cubo. */
+  private showReread(session: ScanSession) {
+    this.app.player.load(viewState(session.state, session.userHolding(this.app.cameraFacesUser)))
+  }
+
+  /** Mais uma face relida. Com o cubo completo, refaz a solução a partir dele. */
+  private readAgain(session: ScanSession, samples: readonly Sample[], now: number) {
+    if (isSkin(samples[4]!.lab)) return
+    session.observe(samples)
+    if (session.finished) {
+      this.reread.stop()
+      this.references = session.references!
+      this.tracker = new Tracker(this.references)
+      this.verdict = { kind: 'same' }
+      this.since = now
+      this.note = { text: 'Cubo relido. Refiz os passos a partir de como ele está.', wrong: false, until: now + MISTAKE_NOTE_FOR }
+      this.showReread(session)
+      void this.solve()
+    } else this.showReread(session)
+  }
+
+  private rereadTexts(session: ScanSession): [string, string] {
+    const names = session.colorNames
+    const { missing, pending } = session
+    if (missing.length > 0)
+      return ['Mostre as faces do cubo, sem girar nada', `O cubo não está como na tela, então vou relê-lo e refazer os passos. ${missing.length === 1 ? 'Falta só o centro' : 'Faltam os centros'} ${joinWords(missing.map((f) => names[f]))}.`]
+    if (session.possible && pending)
+      return [`Mostre o centro ${names[pending.face]} com o ${names[pending.up]} em cima`, 'O cubo cabe em mais de uma posição. Isso tira a dúvida.']
+    return ['Mostre as faces de novo, sem girar nada', 'Alguma cor foi lida errada e as peças não se encaixam. Cada face é corrigida assim que aparece.']
   }
 
   private follow(verdict: Extract<Verdict, { kind: 'follow' }>, { state, steps, cameraFacesUser }: Situation, now: number) {
@@ -231,6 +282,7 @@ export class GuideScreen implements FrameClient {
     if (!tracker || !names) return ['', 'busy']
     if (!viewfinder.camera.active)
       return viewfinder.failure ? [`${viewfinder.failure} Você pode avançar pelos botões.`, 'alert'] : ['Ligando a câmera…', 'busy']
+    if (this.reread.session) return [this.rereadTexts(this.reread.session)[1], 'alert']
     const { current } = this.app.player
     if (!current) return ['', 'busy']
     const face = faceToShow(this.situation)
@@ -238,7 +290,7 @@ export class GuideScreen implements FrameClient {
     if (now < this.note.until && (this.note.wrong || !face)) return [this.note.text, this.note.wrong ? 'alert' : 'ok']
     const { verdict } = this
     if (verdict.kind === 'ask') return [`Para tirar uma dúvida, mostre o centro ${names[verdict.face]} para a câmera.`, 'alert']
-    if (verdict.kind === 'lost') return ['Não reconheci esse cubo. Mostre outra face com calma. Se continuar assim, escaneie de novo.', 'alert']
+    if (verdict.kind === 'lost') return ['Não reconheci esta face. Mostre outra: se ela também não bater, eu releio o cubo.', 'alert']
     if (verdict.kind === 'behind') return ['A câmera ainda vê o cubo como estava antes. Faça o movimento no cubo ou use os botões.', 'alert']
     if (now - Math.max(this.seenAt, this.since) > HINT_AFTER)
       return ['Não estou vendo o cubo. Mostre uma face de frente para a câmera, sem cobrir com os dedos.', 'alert']
@@ -254,6 +306,7 @@ export class GuideScreen implements FrameClient {
   }
 
   private async solve() {
+    if (this.reread.session) return
     const id = ++this.request
     this.failure = ''
     try {
@@ -318,15 +371,16 @@ export class GuideScreen implements FrameClient {
   render() {
     this.renderStatus()
     const { steps, index, current, state } = this.app.player
-    const done = !current && isSolved(state)
+    const { session } = this.reread
+    const done = !current && !session && isSolved(state)
     const { turn, total } = progressAt(steps, index)
-    setText(this.instruction, this.failure || (current ? this.title(state, current) : done ? (total ? 'Cubo resolvido' : 'O cubo já está resolvido') : 'Calculando a solução'))
+    setText(this.instruction, session ? this.rereadTexts(session)[0] : this.failure || (current ? this.title(state, current) : done ? (total ? 'Cubo resolvido' : 'O cubo já está resolvido') : 'Calculando a solução'))
     const lesson = current?.lesson
     document.body.toggleAttribute('data-lesson', lesson !== undefined)
     this.lesson.hidden = !lesson
     setText(this.lessonText, lesson?.text ?? '')
     setText(this.stageName, lesson ? `Etapa ${lesson.stage + 1} de ${STAGES.length}: ${STAGES[lesson.stage]}` : current ? 'Solução' : '')
-    setText(this.count, current ? `${isRotation(current) ? 'Antes do movimento' : 'Movimento'} ${turn} de ${total}` : done && total ? `${total} movimentos` : '')
+    setText(this.count, session ? `${session.count} de 6 faces lidas` : current ? `${isRotation(current) ? 'Antes do movimento' : 'Movimento'} ${turn} de ${total}` : done && total ? `${total} movimentos` : '')
     this.renderProgress(steps, index)
     const tip = this.renderGrip(state, current ?? null)
     setText(this.hold, current ? tip

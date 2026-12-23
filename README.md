@@ -32,7 +32,7 @@ Para experimentar sem um cubo, vá em **Mais opções → Usar embaralhamento si
 | ✅ **Revisão** | Mostra o cubo planificado, permite corrigir adesivos e avisa quando o cubo lido é impossível |
 | 🧠 **Solução** | Método rápido ou por camadas, calculado em segundo plano para não travar a tela |
 | 🧭 **Guia** | Cubo em 3D com seta, instrução em português, como segurar e quanto falta |
-| 👁️ **Conferência** | A câmera acompanha os giros, avança sozinha e refaz os passos quando um giro sai errado |
+| 👁️ **Conferência** | A câmera acompanha os giros, avança sozinha e refaz os passos quando um giro sai errado; se a tela e o cubo se separarem, relê as faces ali mesmo |
 | 🔒 **Privacidade** | As imagens são lidas na memória do aparelho e nunca são gravadas nem enviadas; a versão compilada bloqueia conexões com outros endereços |
 
 ## 🧩 Métodos

@@ -8,10 +8,12 @@ import { CubeModel } from '../src/render3d/model'
 import { Player } from '../src/render3d/player'
 import { solveLayers } from '../src/solver/layers'
 import { solve } from '../src/solver/solve'
+import { Reread } from '../src/track/reread'
 import { Tracker, faceToShow, type Verdict } from '../src/track/tracker'
 import { applyVerdict, plan } from '../src/track/follow'
 import { byFace } from '../src/vision/classify'
 import { rgbToLab, type Rgb } from '../src/vision/color'
+import { viewState } from '../src/scan/orientation'
 import { makeSample } from '../src/vision/sample'
 
 const PAINT: Record<Face, Rgb> = {
@@ -66,6 +68,12 @@ class Scene {
     if (verdict.kind === 'ask') this.asked++
     if (verdict.kind === 'follow') applyVerdict(this.player, verdict, this.facesUser)
     return verdict
+  }
+  /** O que a câmera vê, sem que o guia aja. */
+  samples() {
+    const light = 0.85 + this.random() * 0.25
+    return [...(this.facesUser ? applyMoves(this.hands, y2) : this.hands).slice(18, 27)].map((c) =>
+      makeSample(PAINT[c as Face].map((v) => Math.min(249, v * light + (this.random() - 0.5) * 12)) as unknown as Rgb))
   }
   /** Olha até o guia acompanhar o cubo, mostrando outra face quando ele pede. */
   settle(limit = 40) {
@@ -209,7 +217,10 @@ describe('luz quente, com vermelho e laranja parecidos', () => {
       const light = 0.8 + random() * 0.25
       const scan = (rgb: Rgb) => rgbToLab(rgb.map((v, k) => Math.min(254, v * light * cast[k]!)) as unknown as Rgb)
       const tracker = new Tracker(byFace((f) => scan(WARM[f])))
-      const verdict = tracker.observe(ORANGE.map((rgb) => makeSample(rgb)), situation, 0)
+      const look = (now: number) => tracker.observe(ORANGE.map((rgb) => makeSample(rgb)), situation, now)
+      // Uma leitura só nunca basta: pode ser algo do cenário.
+      expect(look(0).kind).not.toBe('follow')
+      const verdict = look(TICK)
       if (verdict.kind === 'follow' && !verdict.mistake && verdict.turns.length === 1) passed++
     }
     expect(passed).toBeGreaterThan(475)
@@ -271,6 +282,63 @@ describe('leitura que não é o cubo esperado', () => {
       if (last.kind === 'lost') lost++
     }
     expect(lost).toBeGreaterThan(45)
+  })
+})
+
+describe.each([true, false])('a tela se separou do cubo real (câmera de frente: %s)', (facesUser) => {
+  it('percebe, relê o cubo só mostrando as faces e volta a guiar', () => {
+    const random = seededRandom(81)
+    let recovered = 0
+    for (let i = 0; i < 60; i++) {
+      const scene = new Scene(randomState(random), facesUser, random)
+      // O guia avançou por engano, e a pessoa seguiu os passos a partir daí.
+      const skip = Math.floor(random() * 10)
+      for (let k = 0; k < skip; k++) { scene.hands = applyMove(scene.hands, scene.player.current!); scene.player.next() }
+      while (isRotation(scene.player.current!)) { scene.do(scene.player.current!); scene.player.next() }
+      scene.player.next()
+      for (let k = 0; k < 3 && scene.player.steps.length - scene.player.index > 2; k++) { scene.do(scene.player.current!); scene.player.next() }
+      const reread = new Reread()
+      for (let k = 0; k < 200 && !reread.session?.finished; k++) {
+        const { session } = reread
+        const question = session?.complete ? session.pending : null
+        if (question) {
+          const seen = () => (facesUser ? applyMoves(scene.hands, y2) : scene.hands)
+          for (const text of ['', 'y', "y'", 'x', "x'", 'y2'].flatMap((a) => ['', 'z', "z'", 'z2'].map((b) => `${a} ${b}`.trim()))) {
+            const turned = applyMoves(scene.hands, parseMoves(text))
+            const view = facesUser ? applyMoves(turned, y2) : turned
+            if (view[22] === question.face && view[4] === question.up) { scene.hands = turned; break }
+          }
+          expect(seen()[22]).toBe(question.face)
+        } else if (k % 5 === 4) scene.do(parseMoves(['y', 'y', 'y', 'x', 'x2', 'y'][Math.floor(k / 5) % 6]!)[0]!)
+        const samples = scene.samples()
+        if (session) { session.observe(samples); continue }
+        const verdict = scene.tracker.observe(samples, scene.situation, (scene.now += TICK))
+        reread.notice(verdict, scene.tracker.stranger, samples)
+        if (verdict.kind === 'follow') applyVerdict(scene.player, verdict, facesUser)
+        if (scene.synced) break
+      }
+      if (scene.synced) { recovered++; continue }
+      const { session } = reread
+      if (session?.finished && viewState(session.state, session.userHolding(facesUser)) === scene.hands) recovered++
+    }
+    expect(recovered).toBe(60)
+  })
+  it('uma face estranha só, como um pedaço do cenário, não dispara a releitura', () => {
+    const random = seededRandom(82)
+    const scene = new Scene(randomState(random), facesUser, random)
+    const reread = new Reread()
+    const other = new Scene(randomState(random), facesUser, random)
+    let lost = false
+    for (let k = 0; k < 40; k++) {
+      const samples = other.samples()
+      const verdict = scene.tracker.observe(samples, scene.situation, (scene.now += TICK))
+      lost ||= verdict.kind === 'lost'
+      expect(reread.notice(verdict, scene.tracker.stranger, samples)).toBe(false)
+    }
+    expect(lost).toBe(true)
+    // De volta ao cubo certo, o guia segue como antes.
+    expect(scene.look().kind).toBe('same')
+    expect(scene.tracker.stranger).toBeNull()
   })
 })
 

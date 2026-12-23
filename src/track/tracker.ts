@@ -29,7 +29,8 @@ const LEARNING = 0.25
 const MAX_DRIFT = 12
 /** Acima disto a cor não é de nenhum adesivo do cubo. */
 const FOREIGN = 45
-/** Tempo com a mesma conclusão antes de agir. Confirmar é imediato; corrigir pede certeza. */
+/** Tempo com a mesma conclusão antes de agir. Confirmar é rápido, mas pede duas leituras; corrigir pede certeza. */
+const DONE_AFTER = 200
 const MOVED_AFTER = 900
 const MISTAKE_AFTER = 1200
 const ASK_AFTER = 1200
@@ -138,6 +139,10 @@ export class Tracker {
   /** Hipóteses que explicam tudo o que foi visto desde a última mudança. */
   private alive: Set<Hypothesis> | null = null
   private conclusion = { key: '', since: 0 }
+  /** Faces diferentes que `alive` explica em conjunto: duas são prova melhor que uma. */
+  private readonly proof = new Set<Face>()
+  /** Centro da última leitura com as cores do cubo que nada explicou, ou nulo. */
+  stranger: Face | null = null
   /** Como o cubo real estava quando a pessoa avançou ou voltou à mão. */
   private ignored: string | null = null
 
@@ -162,9 +167,11 @@ export class Tracker {
       this.key = key
       this.options = hypotheses(state, turns)
       this.alive = null
+      this.proof.clear()
       this.conclusion.key = ''
     }
 
+    this.stranger = null
     const labs = this.balance(samples)
     if (!labs) return this.after('foreign', now, LOST_AFTER, { kind: 'lost' }) ?? { kind: 'same' }
     const likely = this.likelyViews(held, target)
@@ -186,15 +193,22 @@ export class Tracker {
     // Só considera o cubo inclinado de um jeito inesperado se nada mais explicar a imagem.
     let seen = find(likely)
     if (seen.size === 0) seen = find(ALL_VIEWS)
-    if (seen.size === 0) return this.after('lost', now, LOST_AFTER, { kind: 'lost' }) ?? { kind: 'same' }
+    if (seen.size === 0) {
+      this.stranger = this.nearest(labs[4]!)
+      return this.after('lost', now, LOST_AFTER, { kind: 'lost' }) ?? { kind: 'same' }
+    }
 
     const before = this.options[0]!
     const done = this.options[1]?.kind === 'done' ? this.options[1] : null
     const previous = this.alive
     let alive = new Set([...seen.keys()].filter((h) => previous?.has(h) ?? true))
     // O cubo pode ter mudado entre as leituras: nesse caso só a última vale.
-    if (alive.size === 0 || (done && seen.has(done) && !alive.has(done))) alive = new Set(seen.keys())
+    if (alive.size === 0 || (done && seen.has(done) && !alive.has(done))) {
+      alive = new Set(seen.keys())
+      this.proof.clear()
+    }
     this.alive = alive
+    for (const h of alive) this.proof.add(seen.get(h)!.view.face)
 
     const holdingIn = (h: Hypothesis) =>
       seenByUser(holdingFor(seen.get(h)!.view.face, seen.get(h)!.view.turn), situation.cameraFacesUser)
@@ -210,7 +224,8 @@ export class Tracker {
       }
       const follow: Verdict = { kind: 'follow', turns: [], holding, mistake: false }
       // A virada pedida foi feita; qualquer outra só vale se o cubo ficar assim.
-      if (target && same(holding, seenByUser(target, situation.cameraFacesUser))) return follow
+      if (target && same(holding, seenByUser(target, situation.cameraFacesUser)))
+        return this.after('turned', now, DONE_AFTER, follow) ?? { kind: 'same' }
       // Giro e virada seguintes feitos juntos: a face nova pode não mostrar o giro.
       const next = situation.steps[1]
       if (done && alive.has(done) && next && isRotation(next) && same(holding, rotateHolding(user, next)))
@@ -229,8 +244,33 @@ export class Tracker {
     }
     const only = left[0]!
     const follow: Verdict = { kind: 'follow', turns: only.turns, holding: holdingIn(only), mistake: only.kind === 'mistake' }
-    if (only.kind === 'done') return follow
+    const { view } = seen.get(only)!
+    if (this.proof.size < 2 && !this.trusted(view, only, situation)) {
+      // Uma face só, numa posição estranha, pode ser parte do cenário ou um adesivo mal lido.
+      const others = this.options.filter((h) => h !== only).map((h) => h.state)
+      return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(only.state, others, held, view.face) }) ?? { kind: 'same' }
+    }
+    if (only.kind === 'done') return this.after(`done ${only.state}`, now, DONE_AFTER, follow) ?? { kind: 'same' }
     return this.after(only.state, now, MISTAKE_AFTER, follow) ?? { kind: 'same' }
+  }
+
+  /**
+   * Esta vista basta sozinha? Sim, se o cubo está como estava, como foi pedido ou
+   * mostrando a face que o guia pediu. Em outra posição, só se a face tiver cores
+   * variadas: paredes, madeira e roupas se passam por faces de uma ou duas cores.
+   */
+  private trusted({ face, turn }: View, { state, kind }: Hypothesis, situation: Situation) {
+    const { user, now, target } = cameraHoldings(situation)
+    const likely = this.likelyViews(now, target)
+    // Um giro errado a um adesivo do cubo que não mudou: um reflexo ou um dedo explicariam a mesma imagem.
+    const letters = lettersAt(state, { face, turn })
+    const unmoved = this.options[0]!.state
+    if (kind === 'mistake' && likely.some((v) => lettersAt(unmoved, v).filter((c, i) => c !== letters[i]).length <= 1)) return false
+    const next = situation.steps[1]
+    const after = next && isRotation(next) ? seenByUser(rotateHolding(user, next), situation.cameraFacesUser) : null
+    if ([now, target, after].some((h) => h && frontOf(h).face === face && frontOf(h).turn === turn)) return true
+    if (!likely.some((v) => v.face === face && v.turn === turn)) return false
+    return face === faceToShow(situation) || new Set(letters).size >= 3
   }
 
   /** Devolve `verdict` quando a mesma conclusão durar o bastante. */
@@ -239,11 +279,13 @@ export class Tracker {
     return now - this.conclusion.since >= delay ? verdict : null
   }
 
+  private nearest(lab: Lab): Face {
+    return FACES.reduce((a, b) => (hueDistance(lab, this.references[b]) < hueDistance(lab, this.references[a]) ? b : a))
+  }
+
   /** Compensa a luz geral da face. Nulo se as cores não forem as do cubo. */
   private balance(samples: readonly Sample[]): Lab[] | null {
-    const nearest = (lab: Lab) => FACES.reduce((a, b) =>
-      (hueDistance(lab, this.references[b]) < hueDistance(lab, this.references[a]) ? b : a))
-    const light = lightFactor(samples.map((s) => [s.lab, this.references[nearest(s.lab)]] as const), 0.3)
+    const light = lightFactor(samples.map((s) => [s.lab, this.references[this.nearest(s.lab)]] as const), 0.3)
     const labs = samples.map((s) => scaleLight(s.lab, light))
     const foreign = labs.some((lab) => FACES.every((f) => colorDistance(lab, this.references[f]) > FOREIGN))
     return foreign ? null : labs
