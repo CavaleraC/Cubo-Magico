@@ -1,17 +1,23 @@
 import type { Face } from '../cube/geometry'
 import type { Move } from '../cube/moves'
 
-/** Como resolver: o caminho mais curto que o solver acha, ou o método de iniciante. */
-export type Method = 'curto' | 'camadas'
+/** Como resolver: o caminho curto que o computador acha, ou um dos métodos que as pessoas usam. */
+export const METHODS = ['curto', 'camadas', 'cfop'] as const
+export type Method = (typeof METHODS)[number]
 
-export const STAGES = [
-  'preparar a cruz', 'finalizar a cruz', 'primeira camada', 'segunda camada',
-  'cruz amarela', 'face amarela', 'finalizar as quinas', 'finalizar os meios',
-] as const
+/** As etapas de cada método. O caminho curto não tem. */
+export const STAGES: Readonly<Record<Method, readonly string[]>> = {
+  curto: [],
+  camadas: [
+    'preparar a cruz', 'finalizar a cruz', 'primeira camada', 'segunda camada',
+    'cruz amarela', 'face amarela', 'finalizar as quinas', 'finalizar os meios',
+  ],
+  cfop: ['cruz branca', 'pares, F2L', 'face amarela, OLL', 'última camada, PLL'],
+}
 
 /** Uma lição: um objetivo pequeno, como encaixar uma peça. */
 export interface Lesson {
-  /** Posição em STAGES. */
+  /** Posição nas etapas do método. */
   readonly stage: number
   readonly text: string
 }
@@ -21,6 +27,6 @@ export interface GuidedMove extends Move {
   readonly lesson?: Lesson
   /** Faz parte de uma sequência para decorar. */
   readonly formula?: boolean
-  /** Centros que precisam estar em cima e na frente na hora do giro. */
+  /** Centros que precisam estar em cima e na frente na hora do giro. Os giros que levam os centros sempre trazem os dois. */
   readonly grip?: { readonly up: Face; readonly front?: Face }
 }

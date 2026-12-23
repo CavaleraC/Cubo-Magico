@@ -6,6 +6,7 @@ import { SOLVED, isSolved } from '../src/cube/state'
 import { isRotation, physicalTurns } from '../src/guide/plan'
 import { CubeModel } from '../src/render3d/model'
 import { Player } from '../src/render3d/player'
+import { solveCfop } from '../src/solver/cfop'
 import { solveLayers } from '../src/solver/layers'
 import { solve } from '../src/solver/solve'
 import { Reread } from '../src/track/reread'
@@ -173,12 +174,18 @@ describe.each([true, false])('acompanhamento (câmera de frente: %s)', (facesUse
 })
 
 describe('luz quente, com vermelho e laranja parecidos', () => {
-  it('acompanha até o cubo resolvido, com poucos pedidos de outra face', () => {
+  it.each([
+    { method: 'rápido', solver: null, facesUser: true }, { method: 'camadas', solver: solveLayers, facesUser: false },
+    { method: 'CFOP', solver: solveCfop, facesUser: true }, { method: 'CFOP', solver: solveCfop, facesUser: false },
+    { method: 'camadas', solver: solveLayers, facesUser: true }])(
+    'acompanha até o cubo resolvido, com poucos pedidos de outra face ($method, câmera de frente: $facesUser)', ({ solver, facesUser }) => {
     const random = seededRandom(61)
     const total = { passos: 0, perdidos: 0, falsosErros: 0, pedidos: 0 }
     for (let i = 0; i < 60; i++) {
-      const scene = new Scene(randomState(random), true, random, true)
-      for (let guard = 0; guard < 80 && scene.player.current; guard++) {
+      const state = randomState(random)
+      const scene = new Scene(state, facesUser, random, true)
+      if (solver) scene.player.setSteps(plan(state, solver(state), facesUser))
+      for (let guard = 0; guard < 160 && scene.player.current; guard++) {
         total.passos++
         scene.do(scene.player.current)
         // O guia avisa antes quando a face à vista não vai mudar com o giro.
@@ -355,16 +362,19 @@ it('com a câmera de frente, os passos não usam a face da frente nem a de trás
   expect(rotations / 300).toBeLessThan(8)
 })
 
-describe.each([true, false])('acompanhamento por camadas (câmera de frente: %s)', (facesUser) => {
+describe.each([
+  { method: 'camadas', solver: solveLayers, facesUser: true }, { method: 'camadas', solver: solveLayers, facesUser: false },
+  { method: 'CFOP', solver: solveCfop, facesUser: true }, { method: 'CFOP', solver: solveCfop, facesUser: false },
+])('acompanhamento, $method (câmera de frente: $facesUser)', ({ method, solver, facesUser }) => {
   it('vai até o cubo resolvido, com giros errados no caminho, sem perder as lições', () => {
     const random = seededRandom(61)
     let detours = 0
     let steps = 0
     let mistakes = 0
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < (method === 'CFOP' ? 24 : 12); i++) {
       const state = randomState(random)
       const scene = new Scene(state, facesUser, random)
-      scene.player.setSteps(plan(state, solveLayers(state), facesUser))
+      scene.player.setSteps(plan(state, solver(state), facesUser))
       for (let guard = 0; guard < 400 && scene.player.current; guard++) {
         const { current } = scene.player
         expect(current.lesson).toBeDefined()
@@ -385,6 +395,7 @@ describe.each([true, false])('acompanhamento por camadas (câmera de frente: %s)
     expect(detours / steps).toBeLessThan(0.08)
   })
 })
+
 
 /** Maior número de viradas seguidas do cubo inteiro numa lista de passos. */
 const longestSpin = (steps: readonly Move[]) =>

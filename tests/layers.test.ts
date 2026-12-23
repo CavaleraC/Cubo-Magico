@@ -4,10 +4,11 @@ import { applyMove, applyMoves, formatMoves, parseMoves } from '../src/cube/move
 import { randomMoves, randomState, seededRandom } from '../src/cube/scramble'
 import { SOLVED, isSolved } from '../src/cube/state'
 import { DEFAULT_COLOR_NAMES } from '../src/cube/validate'
-import { STAGES, type GuidedMove } from '../src/guide/lesson'
+import { STAGES as ALL_STAGES, type GuidedMove } from '../src/guide/lesson'
 import { isRotation, physicalTurns, planSteps } from '../src/guide/plan'
 import { solveLayers } from '../src/solver/layers'
 
+const STAGES = ALL_STAGES.camadas
 const HOLDS = ['', 'y', 'x', "z' y2", 'x2 y']
 /** As do tutorial do CuboVelocidade, copiadas letra por letra. */
 const FORMULAS = [

@@ -50,15 +50,39 @@ function turnedOver(player: Player, verdict: Extract<Verdict, { kind: 'follow' }
   player.turnedOver(index - since, history, rotationsBetween(holdingOf(state), verdict.holding), rest)
 }
 
+/** Quantos passos vão até o fim do giro de número `done`. */
+function after(steps: readonly Move[], done: number) {
+  let length = 0
+  for (let turns = 0; turns < done; length++) if (!isRotation(steps[length]!)) turns++
+  return length
+}
+
+/**
+ * Quantos passos do plano levam a `reached`, contando as viradas que vêm logo
+ * depois do último giro feito. Zero se o plano não passa por lá.
+ */
+function planned(state: string, steps: readonly Move[], done: number, reached: string) {
+  const from = after(steps, done)
+  const to = from + leading(steps.slice(from))
+  for (let length = Math.max(from, 1); length <= to; length++) if (applyMoves(state, steps.slice(0, length)) === reached) return length
+  return 0
+}
+
 /** Leva a tela até onde o cubo real está e refaz os passos que faltam, se preciso. */
 export function applyVerdict(player: Player, verdict: Extract<Verdict, { kind: 'follow' }>, cameraFacesUser: boolean) {
   const { state, index } = player
   const steps = player.steps.slice(index)
   const turns = verdict.turns.map(({ base, turns: n }) => ({ base: FACE_TURNS.find((f) => state[centerIndex(f as Face)] === base)!, turns: n }))
   const executed = [...turns, ...rotationsBetween(holdingOf(state), verdict.holding)]
-  const asPlanned = executed.length === 1 && executed[0]!.base === steps[0]?.base && executed[0]!.turns === steps[0].turns
-  if (asPlanned) {
+  const reached = applyMoves(state, executed)
+  // Se o cubo está onde o plano passaria, foi o plano que a pessoa seguiu: avança até lá.
+  const length = planned(state, steps, verdict.done, reached)
+  if (length === 1) {
     player.next()
+    return
+  }
+  if (length > 1 && turns.length > 0) {
+    player.follow(steps.slice(0, length), steps.slice(length))
     return
   }
   if (turns.length === 0) {
@@ -66,9 +90,9 @@ export function applyVerdict(player: Player, verdict: Extract<Verdict, { kind: '
     return
   }
   const remaining = physicalTurns(state, steps)
-  const left = verdict.mistake ? recover(verdict.turns[0]!, remaining) : remaining.slice(verdict.turns.length)
+  const left = verdict.mistake ? recover(verdict.turns, remaining) : remaining.slice(after(remaining, verdict.done))
   // O que foi feito fora do previsto continua na lição em que aconteceu.
   const lesson = steps[0]?.lesson
   const history = lesson ? executed.map((move) => ({ ...move, lesson })) : executed
-  player.follow(history, plan(applyMoves(state, executed), left, cameraFacesUser))
+  player.follow(history, plan(reached, left, cameraFacesUser))
 }

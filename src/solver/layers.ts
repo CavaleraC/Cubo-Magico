@@ -1,37 +1,16 @@
-import { CORNER_STICKERS, EDGE_STICKERS } from '../cube/cubies'
-import { centerIndex, faceOfIndex, type Face } from '../cube/geometry'
-import { applyMove, applyMoves, parseMoves, type MoveBase, type Turns } from '../cube/moves'
+import type { Face } from '../cube/geometry'
+import { applyMove, type Turns } from '../cube/moves'
 import { isSolved } from '../cube/state'
-import { DEFAULT_COLOR_NAMES } from '../cube/validate'
 import type { GuidedMove, Lesson } from '../guide/lesson'
+import {
+  BOTTOM_CORNERS, BOTTOM_EDGES, Hands, MIDDLE_EDGES, SIDES, TOP_CORNERS, TOP_EDGES, WHITE, YELLOW, merge, name, repeat, shortest, side,
+} from './hands'
 
 /*
  * Método de camadas para iniciantes, com as etapas, as fórmulas e as posições do
  * tutorial "Fórmulas Básicas" do CuboVelocidade, de Renan Cerpe:
  * https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/
- *
- * O amarelo fica sempre em cima e o branco
- * embaixo, então basta virar o cubo para os lados. As letras do estado são
- * cores: 'U' é branco e 'D' é amarelo, onde quer que estejam.
  */
-const WHITE = 'U'
-const YELLOW = 'D'
-/** Faces laterais, na ordem em que passam pela frente com o giro y. */
-const SIDES = ['F', 'R', 'B', 'L'] as const
-const side = (i: number) => SIDES[((i % 4) + 4) % 4]!
-
-/** Adesivos de uma peça, na ordem das faces pedidas. */
-function pieceAt(faces: readonly Face[]): number[] {
-  const all: readonly (readonly number[])[] = faces.length === 2 ? EDGE_STICKERS : CORNER_STICKERS
-  const piece = all.find((stickers) => faces.every((f) => stickers.some((i) => faceOfIndex(i) === f)))!
-  return faces.map((f) => piece.find((i) => faceOfIndex(i) === f)!)
-}
-const TOP_EDGES = SIDES.map((s) => pieceAt(['U', s]))
-const TOP_CORNERS = SIDES.map((s, i) => pieceAt(['U', s, side(i + 1)]))
-const BOTTOM_CORNERS = SIDES.map((s, i) => pieceAt(['D', s, side(i + 1)]))
-const BOTTOM_EDGES = SIDES.map((s) => pieceAt(['D', s]))
-const MIDDLE_EDGES = SIDES.map((s, i) => pieceAt([s, side(i + 1)]))
-
 const FORMULAS = {
   cornerRight: "R U R'",
   cornerLeft: "L' U' L",
@@ -58,84 +37,6 @@ const YELLOW_FACE: Readonly<Record<string, string>> = {
   FBLL: 'Faltam as quatro quinas, e só um lado tem dois amarelos. Segure com esses dois virados para a esquerda.',
   RBLU: 'Só uma quina está certa: o desenho amarelo parece um peixe, e ela é a cabeça. Segure com ela na frente, à esquerda.',
   FRBU: 'Só uma quina está certa: o desenho amarelo parece um peixe, e ela é a cabeça. Segure com ela na frente, à esquerda.',
-}
-
-/** O cubo na mão, com o amarelo em cima, e os giros feitos até aqui. */
-class Hands {
-  readonly turns: GuidedMove[] = []
-
-  constructor(public state: string) {
-    for (const way of ['', 'x', 'x2', "x'", 'z', "z'"]) {
-      const held = applyMoves(state, parseMoves(way))
-      if (held[centerIndex('U')] === YELLOW) { this.state = held; return }
-    }
-  }
-
-  center(face: Face) {
-    return this.state[centerIndex(face)] as Face
-  }
-  /** Cores de uma peça. */
-  colors(stickers: readonly number[]) {
-    return stickers.map((i) => this.state[i] as Face)
-  }
-  /** A peça combina com os centros de todas as faces em que está. */
-  fits(stickers: readonly number[]) {
-    return stickers.every((i) => this.state[i] === this.center(faceOfIndex(i)))
-  }
-
-  /** Vira o cubo até a face lateral `i` ficar na frente. A virada em si é planejada depois. */
-  face(i: number) {
-    const turns = ((i % 4) + 4) % 4
-    if (turns > 0) this.state = applyMove(this.state, { base: 'y', turns: turns as Turns })
-  }
-
-  turn(base: Face, turns: number, lesson: Lesson, extra: Partial<GuidedMove> = {}) {
-    const amount = ((turns % 4) + 4) % 4
-    if (amount === 0) return
-    const move = { base: this.center(base) as MoveBase, turns: amount as Turns }
-    this.turns.push({ ...move, lesson, grip: { up: YELLOW }, ...extra })
-    this.state = applyMove(this.state, { base, turns: amount as Turns })
-  }
-  /** Prepara a camada de cima já na posição da fórmula, e faz a fórmula. */
-  formula(name: keyof typeof FORMULAS, lesson: Lesson, setup = 0) {
-    const grip = { up: YELLOW, front: this.center('F') } as const
-    this.turn('U', setup, lesson, { grip })
-    // Presa do começo ao fim: a fórmula sai sempre como está escrita, sem viradas no meio.
-    for (const { base, turns } of parseMoves(FORMULAS[name])) this.turn(base as Face, turns, lesson, { formula: true, grip })
-  }
-
-  copy() {
-    const copy = new Hands(this.state)
-    copy.turns.push(...this.turns)
-    return copy
-  }
-}
-
-const name = (...colors: Face[]) => {
-  const names = colors.map((c) => DEFAULT_COLOR_NAMES[c])
-  return names.length < 2 ? names[0]! : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`
-}
-
-/** Repete `step` até ele dizer que acabou. O limite só existe para um erro nosso não travar a página. */
-function repeat(step: () => boolean) {
-  for (let i = 0; i < 24; i++) if (!step()) return
-  throw new Error('O método de camadas não avançou.')
-}
-
-/** Girar a mesma face duas vezes seguidas, no fim de uma lição e no começo da outra, parece um erro. */
-const SEAM = 4
-const effort = ({ turns }: Hands) => turns.length + SEAM * turns.filter((m, i) => m.base === turns[i - 1]?.base).length
-
-/** Faz cada opção numa cópia e fica com a mais simples. */
-function shortest(hands: Hands, options: readonly ((copy: Hands) => void)[]) {
-  const results = options.map((option) => {
-    const copy = hands.copy()
-    option(copy)
-    return copy
-  })
-  const best = results.reduce((a, b) => (effort(b) < effort(a) ? b : a))
-  hands.state = best.state
-  hands.turns.splice(0, hands.turns.length, ...best.turns)
 }
 
 const isPetal = (hands: Hands, i: number) => hands.state[TOP_EDGES[i]![0]!] === WHITE
@@ -224,16 +125,16 @@ function firstLayer(hands: Hands) {
         // As cores estão na ordem cima, face `i`, face `i + 1`.
         const left = colors[1] === WHITE
         h.face(left ? home + 1 : home)
-        if (left) h.formula('cornerLeft', lesson('à esquerda, com o branco para a esquerda.'), i - home)
-        else if (colors[2] === WHITE) h.formula('cornerRight', lesson('à direita, com o branco para a direita.'), i - home)
-        else h.formula('cornerTop', lesson('à direita, com o branco para cima.'), i - home)
+        if (left) h.formula(FORMULAS.cornerLeft, lesson('à esquerda, com o branco para a esquerda.'), i - home)
+        else if (colors[2] === WHITE) h.formula(FORMULAS.cornerRight, lesson('à direita, com o branco para a direita.'), i - home)
+        else h.formula(FORMULAS.cornerTop, lesson('à direita, com o branco para cima.'), i - home)
       }]
     })
     if (options.length === 0) {
       const wrong = BOTTOM_CORNERS.findIndex((stickers) => !hands.fits(stickers))
       if (wrong < 0) return false
       hands.face(wrong)
-      hands.formula('cornerRight', { stage: 2, text: 'A quina branca de baixo, à direita, está fora do lugar ou virada. Tire-a de lá com a fórmula sublinhada.' })
+      hands.formula(FORMULAS.cornerRight, { stage: 2, text: 'A quina branca de baixo, à direita, está fora do lugar ou virada. Tire-a de lá com a fórmula sublinhada.' })
       return true
     }
     shortest(hands, options)
@@ -256,14 +157,14 @@ function secondLayer(hands: Hands) {
           text: `Meio ${name(outer, top)}: alinhe-o em cima do centro ${name(outer)}, de frente para você. `
             + `Ele vai para a ${toRight ? 'direita' : 'esquerda'}, junto do centro ${name(top)}. Faça a fórmula sublinhada.`,
         }
-        h.formula(toRight ? 'middleRight' : 'middleLeft', lesson, i - home)
+        h.formula(FORMULAS[toRight ? 'middleRight' : 'middleLeft'], lesson, i - home)
       }]
     })
     if (options.length === 0) {
       const wrong = MIDDLE_EDGES.findIndex((stickers) => !hands.fits(stickers))
       if (wrong < 0) return false
       hands.face(wrong)
-      hands.formula('middleRight', { stage: 3, text: 'O meio entre a frente e a direita está fora do lugar ou virado. Tire-o de lá com a fórmula sublinhada.' })
+      hands.formula(FORMULAS.middleRight, { stage: 3, text: 'O meio entre a frente e a direita está fora do lugar ou virado. Tire-o de lá com a fórmula sublinhada.' })
       return true
     }
     shortest(hands, options)
@@ -282,19 +183,19 @@ function yellowCross(hands: Hands) {
     const flip = () => { if (hands.turns.at(-1)?.base === hands.center('F')) hands.face(2) }
     if (count === 0) {
       flip()
-      hands.formula('yellowCross', { stage: 4, text: `Em cima só há o ponto amarelo do centro. ${again}` })
+      hands.formula(FORMULAS.yellowCross, { stage: 4, text: `Em cima só há o ponto amarelo do centro. ${again}` })
     } else if (up[0] === up[2]) {
       // Linha: segura com ela deitada, da esquerda para a direita.
       hands.face(up[0] ? 1 : 0)
       flip()
-      hands.formula('yellowCross', { stage: 4, text: `O amarelo forma uma linha. Segure com ela deitada, da esquerda para a direita. ${again}` })
+      hands.formula(FORMULAS.yellowCross, { stage: 4, text: `O amarelo forma uma linha. Segure com ela deitada, da esquerda para a direita. ${again}` })
     } else {
       // "L": segura com as pontas atrás e à esquerda.
       hands.face(SIDES.findIndex((_, i) => up[(i + 2) % 4] && up[(i + 3) % 4]))
       // Um giro em cima leva o L para a mesma posição, segurando o cubo por outro lado.
       const seam = hands.turns.at(-1)?.base === hands.center('F')
       if (seam) hands.face(3)
-      hands.formula('yellowCross', { stage: 4, text: `O amarelo forma um L. Deixe as pontas dele atrás e à esquerda. ${again}` }, seam ? 1 : 0)
+      hands.formula(FORMULAS.yellowCross, { stage: 4, text: `O amarelo forma um L. Deixe as pontas dele atrás e à esquerda. ${again}` }, seam ? 1 : 0)
     }
     return true
   })
@@ -311,7 +212,7 @@ function yellowFace(hands: Hands) {
     if (seen(0) === 'UUUU') return false
     const front = SIDES.findIndex((_, i) => YELLOW_FACE[seen(i)])
     hands.face(front)
-    hands.formula('yellowFace', { stage: 5, text: `${YELLOW_FACE[seen(0)]} Faça a fórmula sublinhada.` })
+    hands.formula(FORMULAS.yellowFace, { stage: 5, text: `${YELLOW_FACE[seen(0)]} Faça a fórmula sublinhada.` })
     return true
   })
 }
@@ -326,7 +227,7 @@ function lastCorners(hands: Hands) {
     const pairs = SIDES.map((_, i) => i).filter((i) => matching(h, i))
     if (pairs.length === 4) return false
     h.face(pairs[0] ?? 0)
-    h.formula('corners', { stage: 6, text: pair })
+    h.formula(FORMULAS.corners, { stage: 6, text: pair })
     return true
   })
   if (SIDES.some((_, i) => matching(hands, i))) finish(hands)
@@ -334,7 +235,7 @@ function lastCorners(hands: Hands) {
     // Qualquer posição serve: fica com a que deixa o caminho mais simples.
     shortest(hands, [0, 1, 2, 3].map((front) => (h) => {
       h.face(front)
-      h.formula('corners', { stage: 6, text: 'Nenhum lado tem duas quinas da mesma cor. Faça a fórmula sublinhada em qualquer posição, para um lado ficar com o par.' })
+      h.formula(FORMULAS.corners, { stage: 6, text: 'Nenhum lado tem duas quinas da mesma cor. Faça a fórmula sublinhada em qualquer posição, para um lado ficar com o par.' })
       finish(h)
     }))
   }
@@ -351,7 +252,7 @@ function lastEdges(hands: Hands) {
     h.face(done + 2)
     const clockwise = h.state[TOP_EDGES[0]![1]!] === h.center('L')
     const color = name(h.center(clockwise ? 'L' : 'R'))
-    h.formula(clockwise ? 'edgesClockwise' : 'edgesCounter', {
+    h.formula(FORMULAS[clockwise ? 'edgesClockwise' : 'edgesCounter'], {
       stage: 7,
       text: `Segure com a face pronta para trás. O meio ${color}, à sua frente, precisa ir para a ${clockwise ? 'esquerda' : 'direita'}. Faça a fórmula sublinhada.`,
     })
@@ -360,27 +261,10 @@ function lastEdges(hands: Hands) {
   else {
     shortest(hands, [0, 1, 2, 3].flatMap((front) => (['edgesClockwise', 'edgesCounter'] as const).map((formula) => (h: Hands) => {
       h.face(front)
-      h.formula(formula, { stage: 7, text: 'Nenhuma face está pronta. Faça a fórmula sublinhada em qualquer posição, para uma delas ficar.' })
+      h.formula(FORMULAS[formula], { stage: 7, text: 'Nenhuma face está pronta. Faça a fórmula sublinhada em qualquer posição, para uma delas ficar.' })
       finish(h)
     })))
   }
-}
-
-/**
- * Junta giros seguidos da mesma face, na emenda entre duas lições. As fórmulas
- * ficam sempre inteiras, mesmo quando o começo de uma desfaz o fim da outra:
- * encurtadas, ninguém as reconheceria.
- */
-function merge(turns: readonly GuidedMove[]): GuidedMove[] {
-  const out: GuidedMove[] = []
-  for (const move of turns) {
-    const last = out.at(-1)
-    if (last?.base !== move.base || last.formula || move.formula) { out.push(move); continue }
-    out.pop()
-    const sum = (last.turns + move.turns) % 4
-    if (sum > 0) out.push({ ...move, turns: sum as Turns })
-  }
-  return out
 }
 
 /** Resolve por camadas. Os giros saem escritos pela cor do centro, cada um com a sua lição. */

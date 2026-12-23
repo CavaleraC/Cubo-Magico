@@ -4,7 +4,7 @@ import { isSolved } from '../cube/state'
 import type { ColorNames } from '../cube/validate'
 import { describeMove, describeRotation } from '../guide/describe'
 import { STAGES, type GuidedMove } from '../guide/lesson'
-import { centersAt, isRotation, physicalTurns, progressAt } from '../guide/plan'
+import { centersAt, faceTurns, isRotation, physicalTurns, progressAt } from '../guide/plan'
 import { STICKER_COLORS } from '../render3d/model'
 import { LiveReader } from '../scan/reader'
 import { viewState } from '../scan/orientation'
@@ -256,7 +256,7 @@ export class GuideScreen implements FrameClient {
 
   private follow(verdict: Extract<Verdict, { kind: 'follow' }>, { state, steps, cameraFacesUser }: Situation, now: number) {
     const wrong = verdict.mistake ? verdict.turns[0]! : null
-    const text = wrong ? this.mistakeText(wrong, physicalTurns(state, steps)[0]!) : verdict.turns.length > 0 ? 'Giro conferido.' : ''
+    const text = wrong ? this.mistakeText(verdict.turns, faceTurns(state, steps)[0]!) : verdict.turns.length > 0 ? 'Giro conferido.' : ''
     // Um acerto logo depois não apaga a explicação de um erro.
     if (text && (wrong || now > this.note.until)) this.note = { text, wrong: wrong !== null, until: now + (wrong ? MISTAKE_NOTE_FOR : NOTE_FOR) }
     this.since = now
@@ -264,9 +264,10 @@ export class GuideScreen implements FrameClient {
     applyVerdict(this.app.player, verdict, cameraFacesUser)
   }
 
-  private mistakeText(made: Move, asked: Move) {
+  private mistakeText([made, ...others]: readonly Move[], [asked, ...more]: readonly Move[]) {
     const face = (move: Move) => `de centro ${this.names![move.base as keyof ColorNames]}`
-    const what = made.base !== asked.base ? `Girou a face ${face(made)}, e não a ${face(asked)}.`
+    const what = !made || !asked || others.length + more.length > 0 ? 'O giro saiu diferente do pedido.'
+      : made.base !== asked.base ? `Girou a face ${face(made)}, e não a ${face(asked)}.`
       : asked.turns === 2 ? 'O giro parou na metade.'
         : made.turns === 2 ? 'O giro passou do ponto: foi meia-volta.'
           : 'O giro foi para o lado contrário.'
@@ -329,10 +330,12 @@ export class GuideScreen implements FrameClient {
     if (!names || !move) return ''
     const { front, up, turning } = centersAt(state, move)
     const watching = this.watching
+    const rotation = isRotation(move)
+    // Giros como Rw e M não são de uma face só: o texto do giro já diz quais camadas mexer.
     const rows: [string, Face][] = turning ? [['Gira', turning], ['De frente', front], ['Em cima', up]]
-      : watching === null ? [['De frente', front], ['Em cima', up]]
+      : !rotation || watching === null ? [['De frente', front], ['Em cima', up]]
         : [['Para a câmera', cameraCenter(applyMove(state, move), watching)], ['Em cima', up]]
-    setText(this.gripLabel, turning ? 'Como segurar, pela cor do centro' : 'Vire até o cubo ficar assim, pela cor do centro')
+    setText(this.gripLabel, !rotation ? 'Como segurar, pela cor do centro' : 'Vire até o cubo ficar assim, pela cor do centro')
     const key = rows.flat().join()
     if (this.gripColors.dataset.key !== key) {
       this.gripColors.dataset.key = key
@@ -346,13 +349,17 @@ export class GuideScreen implements FrameClient {
         return row
       }))
     }
-    return !turning && watching !== null ? `Vire o cubo inteiro, sem girar nenhuma camada. ${describeRotation(move, watching)}` : ''
+    return rotation && watching !== null ? `Vire o cubo inteiro, sem girar nenhuma camada. ${describeRotation(move, watching)}` : ''
+  }
+
+  private get stages() {
+    return STAGES[this.app.method]
   }
 
   /** Uma parte da barra para cada etapa; no método rápido, uma só. */
   private renderProgress(steps: readonly GuidedMove[], index: number) {
     const stage = (steps[index] ?? steps.at(-1))?.lesson?.stage
-    const parts = stage === undefined ? 1 : STAGES.length
+    const parts = stage === undefined ? 1 : this.stages.length
     while (this.progress.childElementCount < parts) this.progress.append(document.createElement('i'))
     while (this.progress.childElementCount > parts) this.progress.lastElementChild!.remove()
     ;[...this.progress.children].forEach((part, i) => {
@@ -379,7 +386,7 @@ export class GuideScreen implements FrameClient {
     document.body.toggleAttribute('data-lesson', lesson !== undefined)
     this.lesson.hidden = !lesson
     setText(this.lessonText, lesson?.text ?? '')
-    setText(this.stageName, lesson ? `Etapa ${lesson.stage + 1} de ${STAGES.length}: ${STAGES[lesson.stage]}` : current ? 'Solução' : '')
+    setText(this.stageName, lesson ? `Etapa ${lesson.stage + 1} de ${this.stages.length}: ${this.stages[lesson.stage]}` : current ? 'Solução' : '')
     setText(this.count, session ? `${session.count} de 6 faces lidas` : current ? `${isRotation(current) ? 'Antes do movimento' : 'Movimento'} ${turn} de ${total}` : done && total ? `${total} movimentos` : '')
     this.renderProgress(steps, index)
     const tip = this.renderGrip(state, current ?? null)
@@ -392,7 +399,7 @@ export class GuideScreen implements FrameClient {
     this.replay.disabled = !current
     this.next.disabled = !current
 
-    // Por camadas são mais de cem giros: mostra só os da lição atual.
+    // Com lições, são dezenas de giros: mostra só os da lição atual.
     let first = 0
     let last = steps.length
     const group = (current ?? steps.at(-1))?.lesson

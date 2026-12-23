@@ -6,7 +6,7 @@ import { applyMoves } from './cube/moves'
 import { randomMoves } from './cube/scramble'
 import { SOLVED, UNKNOWN } from './cube/state'
 import { DEFAULT_COLOR_NAMES } from './cube/validate'
-import type { Method } from './guide/lesson'
+import { METHODS, type Method } from './guide/lesson'
 import { isRotation } from './guide/plan'
 import { TurnArrow } from './render3d/arrow'
 import { CubeModel } from './render3d/model'
@@ -89,7 +89,8 @@ function chooseMethod(method: Method) {
   for (const field of methodFields) field.value = method
 }
 try {
-  if (localStorage.getItem(METHOD_KEY) === 'camadas') app.method = 'camadas'
+  const saved = localStorage.getItem(METHOD_KEY)
+  app.method = METHODS.find((method) => method === saved) ?? app.method
 } catch { /* Armazenamento bloqueado: vale só para esta visita. */ }
 chooseMethod(app.method)
 for (const field of methodFields) field.addEventListener('change', () => {

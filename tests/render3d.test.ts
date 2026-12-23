@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FACES, centerIndex, faceOfIndex, type Face } from '../src/cube/geometry'
-import { FACE_TURNS, MOVE_GEOMETRY, ROTATIONS, applyMove, applyMoves, type Move, type Turns } from '../src/cube/moves'
+import { FACE_TURNS, INNER_TURNS, MOVE_GEOMETRY, ROTATIONS, applyMove, applyMoves, type Move, type Turns } from '../src/cube/moves'
 import { randomMoves, randomState, seededRandom } from '../src/cube/scramble'
 import { SOLVED, isSolved } from '../src/cube/state'
 import { describeMove } from '../src/guide/describe'
@@ -9,7 +9,7 @@ import { CubeModel } from '../src/render3d/model'
 import { Player } from '../src/render3d/player'
 import { solve } from '../src/solver/solve'
 
-const ALL_MOVES: Move[] = [...FACE_TURNS, ...ROTATIONS].flatMap((base) => ([1, 2, 3] as Turns[]).map((turns) => ({ base, turns })))
+const ALL_MOVES: Move[] = [...FACE_TURNS, ...INNER_TURNS, ...ROTATIONS].flatMap((base) => ([1, 2, 3] as Turns[]).map((turns) => ({ base, turns })))
 
 describe('modelo 3D', () => {
   it.each(ALL_MOVES)('$base$turns chega ao mesmo estado da lógica', (move) => {
@@ -105,7 +105,7 @@ describe('seta e texto concordam com o giro', () => {
   })
 
   it.each(ALL_MOVES.filter((m) => m.turns !== 2))('o texto de $base$turns diz para onde os adesivos vão', (move) => {
-    const topView = ['F', 'B', 'z'].includes(move.base)
+    const topView = ['F', 'B', 'Fw', 'S', 'z'].includes(move.base)
     const from: Face = topView ? 'U' : 'F'
     const turned = applyMove(numbered(), move)
     const moved = [...turned].findIndex((c, to) => faceOfIndex(c.charCodeAt(0) - 200) === from && faceOfIndex(to) !== from)
@@ -121,5 +121,5 @@ function numbered() {
 
 /** Traduz L, D e B para o giro equivalente do cubo inteiro. */
 function direction({ base, turns }: Move): Turns {
-  return (['L', 'D', 'B'].includes(base) ? 4 - turns : turns) as Turns
+  return (['L', 'D', 'B', 'M'].includes(base) ? 4 - turns : turns) as Turns
 }

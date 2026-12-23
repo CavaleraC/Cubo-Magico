@@ -1,9 +1,9 @@
 import { FACES, centerIndex, type Face } from '../cube/geometry'
-import { applyMove, parseMoves, type Move, type MoveBase } from '../cube/moves'
+import { applyMove, isInner, isRotation, movesCenters, parseMoves, splitInner, type Move, type MoveBase } from '../cube/moves'
 import { SOLVED } from '../cube/state'
 import type { GuidedMove } from './lesson'
 
-export const isRotation = ({ base }: Move) => base === 'x' || base === 'y' || base === 'z'
+export { isRotation }
 
 /**
  * Esforço de cada ação para quem segura o cubo. Virar o cubo custa mais que
@@ -47,13 +47,34 @@ function regrip(pose: Pose, up: Face, front?: Face): readonly Regrip[] {
   return found
 }
 
-/** Os giros de face de uma lista de passos, escritos pela cor do centro: não dependem da posição na mão. */
+/**
+ * O que uma lista de passos faz no cubo, escrito pela cor do centro: não depende
+ * da posição na mão. As viradas ficam de fora, menos as de dentro de uma fórmula.
+ * Estas, e os giros que levam os centros, mantêm a letra: só valem com o `grip` deles.
+ */
 export function physicalTurns(state: string, steps: readonly GuidedMove[]): GuidedMove[] {
   const turns: GuidedMove[] = []
   let held = state
   for (const step of steps) {
-    if (isRotation(step)) held = applyMove(held, step)
-    else turns.push({ ...step, base: held[centerIndex(step.base as Face)] as MoveBase })
+    if (!movesCenters(step)) turns.push({ ...step, base: held[centerIndex(step.base as Face)] as MoveBase })
+    else {
+      if (isInner(step) || step.formula) turns.push(step)
+      held = applyMove(held, step)
+    }
+  }
+  return turns
+}
+
+/** As faces que cada giro da lista mexe, pela cor do centro; as viradas não contam. M e S mexem duas. */
+export function faceTurns(state: string, steps: readonly Move[]): Move[][] {
+  const turns: Move[][] = []
+  let held = state
+  for (const step of steps) {
+    if (!isRotation(step)) {
+      const faces = isInner(step) ? splitInner(step).faces : [step]
+      turns.push(faces.map(({ base, turns: n }) => ({ base: held[centerIndex(base as Face)] as MoveBase, turns: n })))
+    }
+    held = applyMove(held, step)
   }
   return turns
 }
@@ -70,7 +91,8 @@ export interface PlanOptions {
  * trás por viradas do cubo inteiro, usando o menor número possível delas. Cada
  * giro já sai escrito para a posição em que o cubo estará naquele momento. Um
  * giro com `grip` só é feito com aqueles centros em cima e na frente; é o que
- * mantém as fórmulas inteiras, mesmo com giros que a câmera não vê.
+ * mantém as fórmulas inteiras, mesmo com giros que a câmera não vê. Os que levam
+ * os centros já vêm com a letra da mão, e o `grip` deles diz a posição.
  */
 export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avoid = null }: PlanOptions = {}): GuidedMove[] {
   // Para virar o cubo só importam os centros.
@@ -82,12 +104,14 @@ export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avo
     // Guarda só o melhor caminho até cada uma das 24 posições.
     const best = new Map<string, Route>()
     const consider = (route: Route) => {
-      const base = route.pose.place[move.base as Face]
+      const carries = movesCenters(move)
+      const base = carries ? move.base : route.pose.place[move.base as Face]
       // Dentro de uma fórmula a posição já está decidida, e a de trás vale como qualquer outra.
-      const cost = route.cost + (move.formula ? 1 : base === avoid ? TURN_COST.B : TURN_COST[base])
-      const known = best.get(route.pose.state)
+      const cost = route.cost + (move.formula ? 1 : base === avoid ? TURN_COST.B : TURN_COST[base as Face])
+      const pose = carries ? poseOf(applyMove(route.pose.state, move)) : route.pose
+      const known = best.get(pose.state)
       if (!known || cost < known.cost)
-        best.set(route.pose.state, { cost, steps: [...route.steps, { ...move, base }], pose: route.pose })
+        best.set(pose.state, { cost, steps: [...route.steps, { ...move, base }], pose })
     }
     const { grip, lesson } = move
     for (const route of routes) {
@@ -115,9 +139,9 @@ export function progressAt(steps: readonly Move[], index: number): Progress {
   return { turn: turns(steps.slice(0, index)) + 1, total: turns(steps) }
 }
 
-/** Cores que orientam a pessoa: como segurar e, num giro, qual face mexer. */
+/** Cores que orientam a pessoa: como segurar e, num giro de uma face só, qual mexer. */
 export function centersAt(state: string, move: Move) {
   const held = isRotation(move) ? applyMove(state, move) : state
   const color = (face: Face) => held[centerIndex(face)] as Face
-  return { front: color('F'), up: color('U'), turning: isRotation(move) ? null : color(move.base as Face) }
+  return { front: color('F'), up: color('U'), turning: movesCenters(move) ? null : color(move.base as Face) }
 }
