@@ -136,6 +136,7 @@
             <dl id="grip-colors" class="grip"></dl>
           </section>
           <p id="hold" class="hold"></p>
+          <section id="summary" class="summary" aria-label="Resumo das fórmulas" hidden></section>
           <section id="lesson" class="block" hidden>
             <h2 id="lesson-goal" class="label">O que fazer</h2>
             <ol id="phases" class="phases" aria-label="Momentos da lição"></ol>
@@ -144,6 +145,12 @@
               <summary>Por quê?</summary>
               <p id="why-text" class="lesson"></p>
             </details>
+            <fieldset id="helps" class="purposes" hidden>
+              <legend class="label">Quanta ajuda você quer?</legend>
+              <label class="purpose"><input type="radio" name="ajuda" value="guiado" data-help /><span class="purpose-name">Guiado</span><span class="purpose-hint">Mostro cada giro</span></label>
+              <label class="purpose"><input type="radio" name="ajuda" value="dicas" data-help /><span class="purpose-name">Com dicas</span><span class="purpose-hint">A fórmula fica com você</span></label>
+              <label class="purpose"><input type="radio" name="ajuda" value="memoria" data-help /><span class="purpose-name">De memória</span><span class="purpose-hint">Só digo o objetivo</span></label>
+            </fieldset>
             <button id="open-basics" class="basics-open" data-basics hidden>Ver peças e letras</button>
           </section>
           <section id="sequence" class="block">
@@ -182,6 +189,10 @@
               <span class="setting-name">Método</span>
               <select data-method><option value="camadas">Aprender do zero: camadas</option><option value="cfop">Ficar rápido: CFOP</option><option value="curto">Só resolver: calculado pelo computador</option></select>
             </label>
+            <label class="setting stacked">
+              <span class="setting-name">Ajuda nas fórmulas</span>
+              <select data-help><option value="guiado">Guiado: mostra cada giro</option><option value="dicas">Com dicas: a fórmula fica com você</option><option value="memoria">De memória: só diz o objetivo</option></select>
+            </label>
             <label id="track-choice" class="setting">
               <span class="setting-name">Conferir com a câmera</span>
               <input id="track" type="checkbox" role="switch" aria-describedby="track-hint" checked />
@@ -190,7 +201,7 @@
             <button data-basics>Ver peças e letras</button>
             <button data-flip hidden>Trocar câmera</button>
           </div>
-          <p class="keys">No teclado: seta direita avança, esquerda volta, para baixo repete.</p>
+          <p class="keys">No teclado: seta direita avança, esquerda volta, para baixo repete ou dá uma dica.</p>
         </div>
         <div id="simulation" class="options" hidden>
           <button class="quiet" data-simulate>Novo embaralhamento</button>

@@ -226,6 +226,13 @@ summary { inline-size: fit-content; line-height: calc(var(--target) - 1rem); }
 .phases button::after { content: ''; position: absolute; inset: -0.6rem; }
 @media (hover: hover) and (pointer: fine) { .phases button:hover:not(:disabled) { background: none; color: var(--white); } }
 #scan-detail { margin-block-end: 1rem; }
+#helps { margin-block-start: 0.9rem; }
+.step:has(.summary:not([hidden])) .instruction { min-block-size: 0; }
+.summary { display: grid; gap: 0.4rem; margin-block-end: 1.1rem; }
+.summary ul { display: grid; gap: 0.4rem; margin: 0 0 0.6rem; padding: 0; list-style: none; }
+.summary li { display: grid; gap: 0.1rem; }
+.summary strong { font-size: 1.0625rem; word-spacing: 0.25em; color: var(--white); font-family: 'Anybody Variable', sans-serif; font-weight: 640; }
+.summary span { color: var(--ash); font-size: 0.9375rem; }
 .why summary { min-block-size: 0; padding: 0.35rem 0; line-height: 1.4; color: var(--ash); font-size: 0.9375rem; }
 .why p { padding-block-end: 0.35rem; }
 .basics-open { margin-block-start: 0.75rem; }
@@ -497,6 +504,7 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
   body[data-screen='scan'] .controls { align-self: end; }
   .panel { padding-inline-start: 0; }
   .ribbon { flex-wrap: wrap; margin-inline: -0.4rem; padding: 0; }
+  .summary li { grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); align-items: baseline; column-gap: 1.25rem; }
 }
 
 /* Celular deitado: pouco espaço vertical. */

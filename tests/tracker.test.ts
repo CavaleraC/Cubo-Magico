@@ -4,13 +4,14 @@ import { applyMove, applyMoves, parseMoves, type Move, type Turns } from '../src
 import { randomState, seededRandom, type Random } from '../src/cube/scramble'
 import { SOLVED, isSolved } from '../src/cube/state'
 import { isRotation, physicalTurns } from '../src/guide/plan'
+import { hiddenRun, lessonRun, type Help } from '../src/guide/practice'
 import { CubeModel } from '../src/render3d/model'
 import { Player } from '../src/render3d/player'
 import { solveCfop } from '../src/solver/cfop'
 import { solveLayers } from '../src/solver/layers'
 import { solve } from '../src/solver/solve'
 import { Reread } from '../src/track/reread'
-import { Tracker, faceToShow, type Verdict } from '../src/track/tracker'
+import { Tracker, canonical, faceToFinish, faceToShow, type Verdict } from '../src/track/tracker'
 import { applyVerdict, plan } from '../src/track/follow'
 import { byFace } from '../src/vision/classify'
 import { rgbToLab, type Rgb } from '../src/vision/color'
@@ -35,6 +36,8 @@ class Scene {
   asked = 0
   readonly player: Player
   readonly tracker: Tracker
+  /** O nível de ajuda: acima de guiado, a câmera espera vários giros de uma vez. */
+  help: Help = 'guiado'
   constructor(state: string, readonly facesUser: boolean, readonly random: Random, readonly warm = false) {
     // As referências vêm do escaneamento, com o cubo em outro ponto da luz.
     this.tracker = new Tracker(warm ? byFace((f) => rgbToLab(this.tint(WARM[f], 0.86 + random() * 0.14, 0.04))) : REFERENCES)
@@ -58,7 +61,8 @@ class Scene {
     this.hands = applyMove(this.hands, move)
   }
   get situation() {
-    return { state: this.player.state, steps: this.player.steps.slice(this.player.index), cameraFacesUser: this.facesUser }
+    const steps = this.player.steps.slice(this.player.index)
+    return { state: this.player.state, steps, cameraFacesUser: this.facesUser, run: lessonRun(steps, this.help) }
   }
   /** A câmera lê a face visível uma vez, com luz e ruído variados. */
   look(): Verdict {
@@ -81,7 +85,7 @@ class Scene {
     for (let i = 0; i < limit; i++) {
       const verdict = this.look()
       if (this.synced && verdict.kind !== 'ask') return true
-      const hint = verdict.kind === 'ask' ? verdict.face : i > 6 ? faceToShow(this.situation) : null
+      const hint = verdict.kind === 'ask' ? verdict.face : i > 6 ? hiddenRun(this.situation.steps, this.help) ? faceToFinish(this.situation) : faceToShow(this.situation) : null
       if (hint && i % 7 === 6) this.show(hint)
     }
     return this.synced
@@ -170,6 +174,94 @@ describe.each([true, false])('acompanhamento (câmera de frente: %s)', (facesUse
       if (scene.settle()) right++
     }
     expect(right).toBeGreaterThanOrEqual(57)
+  })
+})
+
+describe.each(['dicas', 'memoria'] as const)('fórmulas feitas de memória (%s)', (help) => {
+  /** Resolve como quem sabe a fórmula: às vezes para no meio, e só no fim mostra a face pedida. */
+  const practice = (scene: Scene, pause: number) => {
+    let runs = 0
+    let extra = 0
+    let tilted = 0
+    for (let guard = 0; guard < 200 && scene.player.current; guard++) {
+      const { steps } = scene.situation
+      const run = hiddenRun(steps, help)
+      if (run === 0) { scene.do(steps[0]!); if (!scene.settle()) throw new Error('Perdeu o cubo num passo guiado'); continue }
+      runs++
+      const finish = faceToFinish(scene.situation)
+      for (const step of steps.slice(0, run)) {
+        scene.do(step)
+        // No meio da fórmula a câmera só vê de passagem.
+        if (scene.random() < pause) for (let k = 0; k < 2; k++) if (scene.look().kind === 'lost') throw new Error('Perdido no meio da fórmula')
+      }
+      if (finish) { extra++; for (let k = 0; k < 3; k++) scene.look(); scene.show(finish) }
+      if (!scene.settle(60)) {
+        // Uma face de uma cor só não diz a inclinação do cubo: aí a pessoa o segura como na tela.
+        if (canonical(scene.hands) !== canonical(scene.player.state)) throw new Error(`Perdeu o cubo no fim: ${steps[0]!.lesson!.text}`)
+        scene.hands = scene.player.state
+        tilted++
+      }
+    }
+    expect(isSolved(scene.hands)).toBe(true)
+    expect(scene.player.current).toBeNull()
+    return { runs, extra, tilted }
+  }
+  it.each([['camadas', solveLayers], ['cfop', solveCfop]] as const)('a câmera acompanha a fórmula inteira: %s', (_, solver) => {
+    const random = seededRandom(91)
+    let [runs, extra, tilted] = [0, 0, 0]
+    for (let i = 0; i < 24; i++) {
+      const state = randomState(random)
+      const scene = new Scene(state, i % 3 !== 0, random)
+      scene.help = help
+      scene.player.setSteps(plan(state, solver(state), scene.facesUser))
+      const result = practice(scene, [0, 0.4, 1][i % 3]!)
+      runs += result.runs
+      extra += result.extra
+      tilted += result.tilted
+    }
+    // Mostrar outra face no fim é exceção a cada fórmula, e não rotina.
+    expect(extra / runs).toBeLessThan(0.5)
+    expect(tilted / runs).toBeLessThan(0.02)
+  })
+  it('uma fórmula feita errada não passa por certa', () => {
+    const random = seededRandom(92)
+    const counts = { accepted: 0, noticed: 0, total: 0 }
+    for (let i = 0; i < 150; i++) {
+      const state = randomState(random)
+      const scene = new Scene(state, i % 3 !== 0, random)
+      scene.help = help
+      scene.player.setSteps(plan(state, (i % 2 ? solveLayers : solveCfop)(state), scene.facesUser))
+      const skip = Math.floor(random() * 6)
+      for (let runs = 0; scene.player.current; ) {
+        const { steps } = scene.situation
+        const run = hiddenRun(steps, help)
+        if (run > 0 && runs++ === skip) break
+        for (const step of steps.slice(0, Math.max(run, 1))) scene.player.next(), scene.do(step)
+      }
+      const { steps } = scene.situation
+      const own = steps.slice(0, hiddenRun(steps, help))
+      if (own.length === 0) continue
+      const { lesson } = own[0]!
+      // Um giro para o lado errado no meio, sem perceber, e segue até o fim.
+      const turning = own.map((_, k) => k).filter((k) => !isRotation(own[k]!))
+      const wrong = pick(turning, random)
+      own.forEach((step, k) => scene.do(k === wrong ? { base: step.base, turns: step.turns === 2 ? 1 : (4 - step.turns) as Turns } : step))
+      counts.total++
+      let noticed = false
+      for (const face of ['', ...(['F', 'R', 'U', 'B', 'L', 'D'] as Face[])]) {
+        if (face) scene.show(face as Face)
+        for (let k = 0; k < 12 && !noticed; k++) {
+          const verdict = scene.look()
+          noticed = verdict.kind === 'lost' || (verdict.kind === 'follow' && verdict.mistake)
+        }
+        if (noticed) break
+      }
+      if (noticed) counts.noticed++
+      const right = canonical(scene.hands) === canonical(scene.player.state)
+      if (!right && scene.player.current?.lesson !== lesson) counts.accepted++
+    }
+    expect(counts.accepted / counts.total).toBeLessThan(0.01)
+    expect(counts.noticed / counts.total).toBeGreaterThan(0.97)
   })
 })
 

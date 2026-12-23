@@ -43,7 +43,14 @@ export interface Situation {
   readonly state: string
   readonly steps: readonly Move[]
   readonly cameraFacesUser: boolean
+  /** Quantos dos passos a pessoa pode fazer de uma vez, de memória. Sem isto, a câmera espera dois giros. */
+  readonly run?: number
 }
+
+/** Quantos giros a pessoa faz de memória a partir daqui. */
+const byHeart = ({ steps, run = 0 }: Situation) => steps.slice(0, run).filter((step) => !isRotation(step)).length
+/** Até onde a câmera procura o cubo no caminho pedido. */
+const reach = (situation: Situation) => Math.max(byHeart(situation), 2)
 
 export type Verdict =
   /** O cubo real mudou: faces giradas (pela cor do centro), a quantos giros pedidos isso corresponde e a nova posição na mão. */
@@ -69,24 +76,23 @@ interface View { readonly face: Face; readonly turn: Turn }
 interface Sighting { readonly view: View; readonly score: number }
 
 /** Desfaz a posição na mão: devolve o estado na ordem padrão. */
-function canonical(state: string, holding: Holding) {
+export function canonical(state: string, holding: Holding = holdingOf(state)) {
   const out = Array<string>(54)
   holding.forEach((sticker, position) => { out[sticker] = state[position]! })
   return out.join('')
 }
 
-/** `turns`: as faces que cada um dos próximos giros mexe. */
-function hypotheses(state: string, turns: readonly (readonly Move[])[]): Hypothesis[] {
+/** `turns`: as faces que cada um dos próximos giros mexe. `ahead`: quantos deles podem já estar feitos. */
+function hypotheses(state: string, turns: readonly (readonly Move[])[], ahead = 2): Hypothesis[] {
   const known = new Map<string, Hypothesis>()
   const add = (kind: Hypothesis['kind'], moves: readonly Move[], done = 0) => {
     const result = applyMoves(state, moves)
     if (!known.has(result)) known.set(result, { state: result, turns: moves, done, kind })
   }
   add('before', [])
-  if (turns.length > 0) add('done', turns[0]!, 1)
-  // Quem é rápido faz dois giros antes de mostrar o cubo. Vem antes dos erros:
+  // Quem é rápido faz dois giros antes de mostrar o cubo, e quem sabe a fórmula, todos. Vem antes dos erros:
   // dois giros iguais seguidos dão o mesmo cubo que um giro de meia-volta.
-  if (turns.length > 1) add('done', turns.slice(0, 2).flat(), 2)
+  for (let done = 1; done <= Math.min(ahead, turns.length); done++) add('done', turns.slice(0, done).flat(), done)
   // Uma fatia mexe duas faces de uma vez: errar o sentido dela também mexe as duas.
   const slice = turns[0] && turns[0].length > 1 ? turns[0] : null
   for (const n of [2, 3]) {
@@ -97,6 +103,7 @@ function hypotheses(state: string, turns: readonly (readonly Move[])[]): Hypothe
   return [...known.values()]
 }
 
+const sameView = (a: View, b: View) => a.face === b.face && a.turn === b.turn
 const lettersAt = (state: string, { face, turn }: View) => SEEN_CELLS[face][turn]!.map((i) => state[i]!)
 const looksAlike = (a: string, b: string, face: Face) => {
   const first = lettersAt(a, { face, turn: 0 }).join('')
@@ -118,12 +125,16 @@ const confusable = (a: string, seenAt: View, b: string, otherAt: View) => {
 const mistakable = (target: string, other: string, face: Face) =>
   [face, TWIN[face]].some((f) => f && ([0, 1, 2, 3] as Turn[]).some((turn) => confusable(target, { face, turn: 0 }, other, { face: f, turn })))
 
-/** Face, das mais fáceis de mostrar às mais distantes, que melhor separa `target` dos outros. */
-function tellingFace(target: string, others: readonly string[], from: Holding, except: Face | null = null): Face {
+/**
+ * Face, das mais fáceis de mostrar às mais distantes, que melhor separa `target` dos
+ * outros. `tilt`: evita as de uma cor só, que não dizem a inclinação do cubo.
+ */
+function tellingFace(target: string, others: readonly string[], from: Holding, except: Face | null = null, tilt = false): Face {
   const current = faceOfIndex(from[22]!)
+  const plain = (face: Face) => tilt && [target, ...others].some((state) => new Set(lettersAt(state, { face, turn: 0 })).size === 1)
   const score = (face: Face) => {
     const reach = face === current ? 0 : rotationTo(from, face)!.turns === 2 ? 0.2 : 0.1
-    return others.reduce((sum, o) => sum + (looksAlike(target, o, face) ? 1 : mistakable(target, o, face) ? 0.5 : 0), 0) + reach + (face === except ? 100 : except && face === TWIN[except] ? 50 : 0)
+    return others.reduce((sum, o) => sum + (looksAlike(target, o, face) ? 1 : mistakable(target, o, face) ? 0.5 : 0), 0) + reach + (plain(face) ? others.length : 0) + (face === except ? 100 : except && face === TWIN[except] ? 50 : 0)
   }
   return FACES.reduce((best, f) => (score(f) < score(best) ? f : best))
 }
@@ -151,6 +162,12 @@ function heldAfter({ state, steps, cameraFacesUser }: Situation, done: number): 
   return seenByUser(holding, cameraFacesUser)
 }
 
+/** Como o cubo deve estar diante da câmera ao fim do que é feito de memória. Algumas fórmulas terminam virando o cubo. */
+function heldAtEnd({ state, steps, run = 0, cameraFacesUser }: Situation): Holding {
+  const user = steps.slice(0, run).map(spinOf).reduce((holding, spin) => (spin ? rotateHolding(holding, spin) : holding), holdingOf(state))
+  return seenByUser(user, cameraFacesUser)
+}
+
 /**
  * Se a face que a câmera vê não prova que o próximo giro foi feito, diz qual
  * mostrar depois dele. Serve para avisar antes, e não só quando a dúvida aparece.
@@ -174,6 +191,31 @@ export function faceToShow(situation: Situation): Face | null {
   }
   const face = tellingFace(done.state, others, target ?? now, still ? seen.face : null)
   return face === seen.face ? null : face
+}
+
+/**
+ * Quem faz vários giros de memória termina com o cubo parado. Se a face que fica
+ * à vista também apareceria no meio do caminho, diz qual mostrar no fim.
+ */
+export function faceToFinish(situation: Situation): Face | null {
+  const ahead = byHeart(situation)
+  const all = hypotheses(canonical(situation.state), faceTurns(situation.state, situation.steps), ahead)
+  const end = all.find((h) => h.kind === 'done' && h.done === ahead)
+  if (!end) return null
+  const held = heldAtEnd(situation)
+  const { face } = frontOf(held)
+  const others = all.filter((h) => h !== end && h.kind !== 'mistake')
+  const alike = (o: Hypothesis, seen: Face) => looksAlike(end.state, o.state, seen)
+  // Fw e S deixam parada a camada que a webcam vê: a imagem do fim pode ser a de antes, embora o cubo tenha "virado".
+  const image = lettersAt(end.state, frontOf(held)).join('')
+  const still = others.some((o) => image === lettersAt(o.state, frontOf(heldAfter(situation, o.done))).join(''))
+  if (still || others.some((o) => alike(o, face))) {
+    const telling = tellingFace(end.state, others.map((h) => h.state), held, still ? face : null, true)
+    return telling === face ? null : telling
+  }
+  // Quem já terminou, com o cubo como está na tela, só é visto se a face à vista mudou.
+  const now = frontOf(seenByUser(holdingOf(situation.state), situation.cameraFacesUser)).face
+  return now !== face && alike(all[0]!, now) ? face : null
 }
 
 /**
@@ -210,10 +252,11 @@ export class Tracker {
     const { user, now: held, target, after } = cameraHoldings(situation)
     const state = canonical(situation.state, user)
     const turns = faceTurns(situation.state, situation.steps)
-    const key = `${situation.state} ${turns.map((faces) => faces.map((m) => m.base + m.turns).join('')).join(' ')} ${situation.steps[0]?.base}`
+    const far = byHeart(situation) > 0
+    const key = `${byHeart(situation)} ${situation.state} ${turns.map((faces) => faces.map((m) => m.base + m.turns).join('')).join(' ')} ${situation.steps[0]?.base}`
     if (key !== this.key) {
       this.key = key
-      this.options = hypotheses(state, turns)
+      this.options = hypotheses(state, turns, reach(situation))
       this.alive = null
       this.proof.clear()
       this.conclusion.key = ''
@@ -224,7 +267,8 @@ export class Tracker {
     if (!labs) return this.after('foreign', now, LOST_AFTER, { kind: 'lost' }) ?? { kind: 'same' }
     const likely = this.likelyViews(held, target, after)
     // Numa face de uma cor só, o giro dela na imagem não aparece: cada hipótese parte da posição que ela prevê.
-    const own = [0, 1, 2].map((done) => this.likelyViews(heldAfter(situation, done), done > 0 ? held : target, done > 0 ? target : after))
+    const own = Array.from({ length: reach(situation) + 1 }, (_, done) => this.likelyViews(heldAfter(situation, done), done > 0 ? held : target, done > 0 ? target : after))
+    if (far) own[byHeart(situation)]!.unshift(...this.likelyViews(heldAtEnd(situation), null, null))
     const find = (views: readonly View[] | null) => {
       const found = new Map<Hypothesis, Sighting>()
       for (const option of this.options) {
@@ -243,6 +287,11 @@ export class Tracker {
     // Só considera o cubo inclinado de um jeito inesperado se nada mais explicar a imagem.
     let seen = find(null)
     if (seen.size === 0) seen = find(ALL_VIEWS)
+    // De memória, antes de acusar um erro, procura a própria fórmula com o cubo inclinado de outro jeito.
+    else if (far && [...seen.keys()].every((h) => h.kind === 'mistake')) {
+      const tilted = [...find(ALL_VIEWS)].filter(([h]) => h.kind !== 'mistake')
+      if (tilted.length > 0) seen = new Map(tilted)
+    }
     if (seen.size === 0) {
       this.stranger = this.nearest(labs[4]!)
       return this.after('lost', now, LOST_AFTER, { kind: 'lost' }) ?? { kind: 'same' }
@@ -253,7 +302,8 @@ export class Tracker {
     const previous = this.alive
     let alive = new Set([...seen.keys()].filter((h) => previous?.has(h) ?? true))
     // O cubo pode ter mudado entre as leituras: nesse caso só a última vale.
-    if (alive.size === 0 || (done && seen.has(done) && !alive.has(done))) {
+    const onPath = (h: Hypothesis) => h.kind === 'done'
+    if (alive.size === 0 || (done && seen.has(done) && !alive.has(done)) || (far && [...seen.keys()].some(onPath) && ![...alive].some(onPath))) {
       alive = new Set(seen.keys())
       this.proof.clear()
     }
@@ -286,16 +336,26 @@ export class Tracker {
       // A virada inesperada pode ser só o giro pedido, visto com o vermelho e o laranja trocados.
       if (done && confusable(done.state, frontOf(heldAfter(situation, 1)), before.state, seen.get(before)!.view))
         return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(done.state, [state], held, seen.get(before)!.view.face) }) ?? { kind: 'same' }
+      // De memória, a mesma face pode ser de um giro mais adiante.
+      const further = far && [...alive].find(onPath)
+      if (further)
+        return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(further.state, [state], held, seen.get(before)!.view.face, true) }) ?? { kind: 'same' }
       return this.after(`moved ${holding[22]} ${holding[4]}`, now, MOVED_AFTER, follow) ?? { kind: 'same' }
     }
 
     // Se um giro já explica tudo, não supõe um segundo: se ele foi feito, logo aparece.
-    const left = done && alive.has(done) ? [done, ...[...alive].filter((h) => h.kind !== 'done' && seen.get(h)!.score < seen.get(done)!.score + RIVAL)]
+    // De memória, vale o ponto mais próximo da fórmula: os giros seguintes ainda podem alcançar os outros.
+    // Antes dele, só um ponto em que o cubo estaria exatamente nesta posição na mão.
+    const path = far ? this.options.filter((h) => onPath(h) && alive.has(h)) : []
+    const asHeld = path.find((h) => [heldAfter(situation, h.done), ...(h.done === byHeart(situation) ? [heldAtEnd(situation)] : [])]
+      .some((holding) => sameView(frontOf(holding), seen.get(h)!.view)))
+    const nearest = far ? asHeld ?? path[0] : done && alive.has(done) ? done : null
+    const left = nearest ? [nearest, ...[...alive].filter((h) => h.kind !== 'done' && seen.get(h)!.score < seen.get(nearest)!.score + RIVAL)]
       : [...alive]
     if (left.length > 1) {
       const main = left.find((h) => h.kind === 'done') ?? left[0]!
       // A face que está à vista já não resolveu a dúvida: pede outra.
-      const face = tellingFace(main.state, left.filter((h) => h !== main).map((h) => h.state), held, seen.get(main)!.view.face)
+      const face = tellingFace(main.state, left.filter((h) => h !== main).map((h) => h.state), held, seen.get(main)!.view.face, far)
       return this.after('ask', now, ASK_AFTER, { kind: 'ask', face }) ?? { kind: 'same' }
     }
     const only = left[0]!
@@ -304,7 +364,7 @@ export class Tracker {
     if (this.proof.size < 2 && !this.trusted(view, only, situation)) {
       // Uma face só, numa posição estranha, pode ser parte do cenário ou um adesivo mal lido.
       const others = this.options.filter((h) => h !== only).map((h) => h.state)
-      return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(only.state, others, held, view.face) }) ?? { kind: 'same' }
+      return this.after('ask', now, ASK_AFTER, { kind: 'ask', face: tellingFace(only.state, others, held, view.face, far) }) ?? { kind: 'same' }
     }
     if (only.kind === 'done') return this.after(`done ${only.state}`, now, DONE_AFTER, follow) ?? { kind: 'same' }
     return this.after(only.state, now, MISTAKE_AFTER, follow) ?? { kind: 'same' }
@@ -315,14 +375,20 @@ export class Tracker {
    * mostrando a face que o guia pediu. Em outra posição, só se a face tiver cores
    * variadas: paredes, madeira e roupas se passam por faces de uma ou duas cores.
    */
-  private trusted({ face, turn }: View, { state, kind }: Hypothesis, situation: Situation) {
+  private trusted({ face, turn }: View, { state, kind, done }: Hypothesis, situation: Situation) {
     const { now, target, after } = cameraHoldings(situation)
     const likely = this.likelyViews(now, target, after)
     // Um giro errado a um adesivo do cubo que não mudou: um reflexo ou um dedo explicariam a mesma imagem.
     const letters = lettersAt(state, { face, turn })
     const unmoved = this.options[0]!.state
     if (kind === 'mistake' && likely.some((v) => lettersAt(unmoved, v).filter((c, i) => c !== letters[i]).length <= 1)) return false
-    if ([now, target, after].some((h) => h && frontOf(h).face === face && frontOf(h).turn === turn)) return true
+    if ([now, target, after].some((h) => h && sameView(frontOf(h), { face, turn }))) return true
+    // Feito de memória: como o cubo fica neste ponto da fórmula, ou a face pedida para o fim.
+    if (kind === 'done' && byHeart(situation) > 0) {
+      const ends = done === byHeart(situation) ? [heldAtEnd(situation)] : []
+      if ([heldAfter(situation, done), ...ends].some((h) => sameView(frontOf(h), { face, turn }))) return true
+      if (face === faceToFinish(situation) && ends.some((h) => this.likelyViews(h, null, null).some((v) => sameView(v, { face, turn })))) return true
+    }
     if (!likely.some((v) => v.face === face && v.turn === turn)) return false
     return face === faceToShow(situation) || new Set(letters).size >= 3
   }

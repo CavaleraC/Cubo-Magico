@@ -1,5 +1,6 @@
 import type { Vec3 } from '../cube/geometry'
 import type { GuidedMove, Method } from '../guide/lesson'
+import type { Help } from '../guide/practice'
 import type { CubeModel } from '../render3d/model'
 import type { Player } from '../render3d/player'
 import type { ScanSession } from '../scan/session'
@@ -13,6 +14,8 @@ export interface App {
   readonly solver: { solve(state: string, method: Method): Promise<GuidedMove[]> }
   session: ScanSession
   method: Method
+  /** Quanto o guia entrega nas lições com fórmula. */
+  help: Help
   cameraFacesUser: boolean
   screen: ScreenName
   /** Inverte o modelo 3D da esquerda para a direita, para combinar com o vídeo espelhado. */

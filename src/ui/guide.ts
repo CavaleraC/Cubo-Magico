@@ -4,7 +4,8 @@ import { isSolved } from '../cube/state'
 import type { ColorNames } from '../cube/validate'
 import { describeMove, describeRotation } from '../guide/describe'
 import { RIGHT_VIEW, describePlace, markedStickers, slotStickers, viewFor } from '../guide/focus'
-import { STAGES, type GuidedMove, type Lesson, type Visual } from '../guide/lesson'
+import { STAGES, type GuidedMove, type Lesson } from '../guide/lesson'
+import { PracticeLog, hiddenRun, isHidden, lessonRun, type Outcome } from '../guide/practice'
 import { centersAt, faceTurns, isRotation, physicalTurns, progressAt } from '../guide/plan'
 import { STICKER_COLORS } from '../render3d/model'
 import { LiveReader } from '../scan/reader'
@@ -12,7 +13,7 @@ import { viewState } from '../scan/orientation'
 import type { ScanSession } from '../scan/session'
 import { applyVerdict, cameraCenter, plan } from '../track/follow'
 import { Reread } from '../track/reread'
-import { Tracker, faceToShow, type Situation, type Verdict } from '../track/tracker'
+import { Tracker, canonical, faceToFinish, faceToShow, type Situation, type Verdict } from '../track/tracker'
 import { isSkin, type ByFace } from '../vision/classify'
 import type { Lab } from '../vision/color'
 import { rectify } from '../vision/detect'
@@ -56,6 +57,18 @@ export class GuideScreen implements FrameClient {
   private shownLesson: Lesson | undefined
   /** Última etapa vista: a abertura seguinte começa por dizer que ela acabou. */
   private shownStage: number | null = null
+  /** Como cada fórmula saiu, para o resumo do fim. */
+  private log = new PracticeLog()
+  /** O giro que a pessoa pediu para ver: vale até ele ser feito. */
+  private hinted: { lesson: Lesson; left: number } | null = null
+  /** De memória, a lição de que a pessoa pediu a explicação. */
+  private told: Lesson | null = null
+  /** O último avanço por "Já fiz". */
+  private jump: { from: number; to: number } | null = null
+  /** Lições em que uma fórmula saiu errada: o resto delas é mostrado. */
+  private readonly corrected = new Set<Lesson>()
+  /** Por onde o cubo passaria se a fórmula perdida de vista estivesse certa. */
+  private missed: { lesson: Lesson; path: string[] } | null = null
   /** O que está destacado no modelo, para só mexer nele quando muda. */
   private focus = ''
   private seenAt = 0
@@ -72,6 +85,8 @@ export class GuideScreen implements FrameClient {
   private readonly why = element<HTMLDetailsElement>('why')
   private readonly whyText = element('why-text')
   private readonly basics = element('open-basics')
+  private readonly helps = element('helps')
+  private readonly summary = element('summary')
   private readonly stageName = element('stage-name')
   private readonly progress = element('progress')
   private readonly grip = element('grip')
@@ -140,18 +155,80 @@ export class GuideScreen implements FrameClient {
   /** Avanço manual: sempre vale, mesmo que a câmera ainda não tenha visto o giro. */
   private step(direction: 'next' | 'previous') {
     if (direction === 'next' && this.waiting) { this.found(); return }
+    if (direction === 'next' && this.hidden) { this.madeAlone(); return }
     this.finding = this.opening = false
     // Ao voltar, a pessoa já conhece a lição.
     const { steps, index } = this.app.player
     if (direction === 'previous') this.shownLesson = steps[index - 1]?.lesson ?? this.shownLesson
     this.tracker?.manual(this.app.player.state)
     this.note.until = 0
-    this.app.player[direction]()
+    const { jump } = this
+    this.jump = null
+    // Um "Já fiz" por engano volta inteiro, para a fórmula continuar escondida.
+    if (direction === 'previous' && jump?.to === index) for (let i = jump.from; i < jump.to; i++) this.app.player.previous()
+    else this.app.player[direction]()
   }
 
   private again() {
+    if (this.hidden) { this.hint(); return }
     while (this.waiting) this.found()
-    this.app.player.replay()
+    if (!this.hidden) this.app.player.replay()
+  }
+
+  /** A pessoa diz que fez a parte escondida: a tela a alcança de uma vez. */
+  private madeAlone() {
+    const { player } = this.app
+    const steps = player.steps.slice(player.index)
+    const run = hiddenRun(steps, this.app.help)
+    this.tracker?.manual(player.state)
+    this.note.until = 0
+    this.jump = { from: player.index, to: player.index + run }
+    player.follow(steps.slice(0, run), steps.slice(run))
+  }
+
+  /** Uma ajuda por vez: de memória, primeiro a explicação; depois, só o próximo giro. */
+  private hint() {
+    const lesson = this.app.player.current!.lesson!
+    this.log.mark(lesson, 'dica')
+    if (this.app.help === 'memoria' && this.told !== lesson) this.told = lesson
+    else this.hinted = { lesson, left: this.turnsLeft }
+    this.render()
+    this.app.player.present()
+  }
+
+  /** Quantos giros faltam na lição: diz se a dica ainda é a deste giro, mesmo que o cubo vire. */
+  private get turnsLeft() {
+    const { steps, index, current } = this.app.player
+    return steps.slice(index).filter((step) => step.lesson === current?.lesson && !isRotation(step)).length
+  }
+
+  /** O próximo giro fica por conta da pessoa: a tela não o mostra. */
+  private get hidden() {
+    const { current } = this.app.player
+    const lesson = current?.lesson
+    if (!lesson || this.waiting || this.reread.session || this.corrected.has(lesson) || !isHidden(current, this.app.help)) return false
+    return this.hinted?.lesson !== lesson || this.hinted.left !== this.turnsLeft
+  }
+
+  /** Sem seta nem demonstração. */
+  get quiet() {
+    return this.waiting || this.hidden
+  }
+
+  /** De memória, as lições com fórmula não têm busca nem momentos: achar a peça faz parte. */
+  private byHeart(lesson: Lesson | undefined) {
+    return this.app.help === 'memoria' && lesson?.visual?.formula !== undefined && !this.corrected.has(lesson)
+  }
+
+  /** Muda quanto o guia mostra, sem sair do ponto em que ele está. */
+  changeHelp() {
+    this.hinted = null
+    this.told = null
+    if (this.byHeart(this.app.player.current?.lesson)) this.finding = false
+    // Quem mexe na escolha ainda está lendo a abertura.
+    this.findingSince = performance.now()
+    this.render()
+    this.app.player.present()
   }
 
   /** Mostra a peça da lição, por onde ela estiver, e espera a pessoa achá-la. */
@@ -191,9 +268,11 @@ export class GuideScreen implements FrameClient {
     if (lesson === this.shownLesson) return
     // Quem já girou, ou pulou, também passou pela abertura anterior.
     if (this.shownLesson) this.shownStage = this.shownLesson.stage
+    if (this.shownLesson && steps[index - 1]?.lesson === this.shownLesson) this.log.finish(this.shownLesson)
     this.shownLesson = lesson
+    if (lesson) this.log.meet(lesson, steps, this.stages[lesson.stage]!.name)
     const starts = lesson !== undefined && steps[index - 1]?.lesson !== lesson
-    this.finding = starts && lesson.visual !== undefined
+    this.finding = starts && lesson.visual !== undefined && !this.byHeart(lesson)
     this.opening = starts && steps[index - 1]?.lesson?.stage !== lesson.stage && this.shownStage !== lesson.stage
     this.findingSince = performance.now()
   }
@@ -209,6 +288,8 @@ export class GuideScreen implements FrameClient {
     element('simulation').hidden = references !== null
     element('track-choice').hidden = references === null
     this.shownStage = null
+    this.log = new PracticeLog()
+    this.missed = this.jump = null
     this.app.show('guide')
     this.app.player.load(state)
     if (references && this.track.checked) this.startTracking()
@@ -272,7 +353,9 @@ export class GuideScreen implements FrameClient {
 
   private get situation(): Situation {
     const { state, steps, index } = this.app.player
-    return { state, steps: steps.slice(index), cameraFacesUser: this.app.cameraFacesUser }
+    const left = steps.slice(index)
+    const corrected = left[0]?.lesson && this.corrected.has(left[0].lesson)
+    return { state, steps: left, cameraFacesUser: this.app.cameraFacesUser, run: corrected ? 0 : lessonRun(left, this.app.help) }
   }
 
   /** De que lado a câmera confere os giros, ou nulo sem câmera. */
@@ -301,7 +384,7 @@ export class GuideScreen implements FrameClient {
     viewfinder.draw(pixels, outline, reading?.samples ?? [], (tracker?.references ?? this.references)!)
     const { current } = this.app.player
     if (this.waiting && this.findingSince !== null && !this.reading && now - this.findingSince > (this.opening ? OPENING_FOR : FIND_FOR)) this.found()
-    if (outline && current && isRotation(current) && !this.waiting)
+    if (outline && current && isRotation(current) && !this.quiet)
       viewfinder.drawRotation(current, outline, this.app.cameraFacesUser)
     if (detection) this.seenAt = now
     const samples = this.reader.update(reading, now)
@@ -313,6 +396,9 @@ export class GuideScreen implements FrameClient {
       if (this.verdict.kind === 'follow') this.follow(this.verdict, situation, now)
       if (lost) {
         this.request++
+        const lesson = this.app.player.current.lesson
+        if (lesson && situation.run)
+          this.missed = { lesson, path: Array.from({ length: situation.run + 1 }, (_, n) => canonical(applyMoves(situation.state, situation.steps.slice(0, n)))) }
         this.resume = { state: situation.state, steps: this.app.player.steps.slice(this.app.player.index) }
         this.showReread(this.reread.session!)
       }
@@ -337,8 +423,22 @@ export class GuideScreen implements FrameClient {
       this.since = now
       this.note = { text: 'Cubo relido. Refiz os passos a partir de como ele está.', wrong: false, until: now + MISTAKE_NOTE_FOR }
       this.showReread(session)
+      this.judge()
       void this.solve()
     } else this.showReread(session)
+  }
+
+  /** O cubo relido mostra se a fórmula saiu errada ou se só a câmera a perdeu de vista. */
+  private judge() {
+    if (!this.missed) return
+    const { lesson, path } = this.missed
+    this.missed = null
+    const at = path.indexOf(canonical(this.app.player.state))
+    if (at < 0) {
+      this.log.mark(lesson, 'erro')
+      this.note.text = 'A fórmula saiu diferente. Refiz os passos a partir de como o cubo está.'
+    }
+    else if (at === path.length - 1) this.log.finish(lesson)
   }
 
   private rereadTexts(session: ScanSession): [string, string] {
@@ -353,7 +453,14 @@ export class GuideScreen implements FrameClient {
 
   private follow(verdict: Extract<Verdict, { kind: 'follow' }>, { state, steps, cameraFacesUser }: Situation, now: number) {
     const wrong = verdict.mistake ? verdict.turns[0]! : null
-    const text = wrong ? this.mistakeText(verdict.turns, faceTurns(state, steps)[0]!) : verdict.turns.length > 0 ? 'Giro conferido.' : ''
+    const { current } = this.app.player
+    // Ao preparar o cubo de memória há mais de um caminho; dentro da fórmula, um giro trocado é erro.
+    const finding = wrong && this.hidden && !current!.formula
+    if (wrong && current?.lesson && current.formula) {
+      this.log.mark(current.lesson, 'erro')
+      this.corrected.add(current.lesson)
+    }
+    const text = finding ? 'Esse giro não estava no caminho, mas dá para seguir daqui.' : wrong ? this.mistakeText(verdict.turns, faceTurns(state, steps)[0]!) : verdict.turns.length > 0 ? 'Giro conferido.' : ''
     // Um acerto logo depois não apaga a explicação de um erro.
     if (text && (wrong || now > this.note.until)) this.note = { text, wrong: wrong !== null, until: now + (wrong ? MISTAKE_NOTE_FOR : NOTE_FOR) }
     this.since = now
@@ -386,16 +493,21 @@ export class GuideScreen implements FrameClient {
     const { current } = this.app.player
     if (!current) return ['', 'busy']
     if (this.waiting && !(now < this.note.until && this.note.wrong))
-      return [this.opening ? 'Leia com calma. Sigo sozinho daqui a pouco, ou toque em Continuar.' : this.findingSince === null ? 'Toque em Continuar quando encontrar.' : 'Procure no seu cubo. Já mostro o próximo giro.', 'busy']
-    const face = faceToShow(this.situation)
+      return [this.opening ? 'Leia com calma. Sigo sozinho daqui a pouco, ou toque em Continuar.' : this.findingSince === null ? 'Toque em Continuar quando encontrar.' : isHidden(current, this.app.help) ? 'Procure no seu cubo. Depois, a fórmula é com você.' : 'Procure no seu cubo. Já mostro o próximo giro.', 'busy']
+    const { hidden } = this
+    const face = hidden ? null : faceToShow(this.situation)
     // Um acerto não esconde o aviso de que o próximo giro é invisível; um erro, sim.
-    if (now < this.note.until && (this.note.wrong || !face)) return [this.note.text, this.note.wrong ? 'alert' : 'ok']
+    if (now < this.note.until && (this.note.wrong || (!face && !hidden))) return [this.note.text, this.note.wrong ? 'alert' : 'ok']
     const { verdict } = this
     if (verdict.kind === 'ask') return [`Para tirar uma dúvida, mostre o centro ${names[verdict.face]} para a câmera.`, 'alert']
     if (verdict.kind === 'lost') return ['Não reconheci esta face. Mostre outra: se ela também não bater, eu releio o cubo.', 'alert']
     if (verdict.kind === 'behind') return ['A câmera ainda vê o cubo como estava antes. Faça o movimento no cubo ou use os botões.', 'alert']
     if (now - Math.max(this.seenAt, this.since) > HINT_AFTER)
       return ['Não estou vendo o cubo. Mostre uma face de frente para a câmera, sem cobrir com os dedos.', 'alert']
+    if (hidden) {
+      const end = faceToFinish(this.situation)
+      return [`Faça no seu ritmo. Ao terminar, ${end ? `mostre o centro ${names[end]}` : 'segure parado um instante'}.`, 'busy']
+    }
     // Não é preciso parar: o giro seguinte mostra que os dois foram feitos.
     const { steps, index } = this.app.player
     const next = steps[index + 1]
@@ -430,17 +542,18 @@ export class GuideScreen implements FrameClient {
   private renderGrip(state: string, next: Move | null) {
     const { names } = this
     // Quem está procurando segura o cubo como ele está agora.
-    const move = next && this.finding ? { base: 'U', turns: 1 } as const : next
-    this.grip.hidden = !names || !move || this.opening
+    const still = this.finding || this.hidden
+    const move = next && still ? { base: 'U', turns: 1 } as const : next
+    this.grip.hidden = !names || !move || this.opening || (this.hidden && this.app.help === 'memoria')
     if (!names || !move) return ''
     const { front, up, turning } = centersAt(state, move)
     const watching = this.watching
-    const rotation = isRotation(move) && !this.finding
+    const rotation = isRotation(move) && !still
     // Giros como Rw e M não são de uma face só: o texto do giro já diz quais camadas mexer.
-    const rows: [string, Face][] = this.finding ? [['De frente', front], ['Em cima', up]] : turning ? [['Gira', turning], ['De frente', front], ['Em cima', up]]
+    const rows: [string, Face][] = still ? [['De frente', front], ['Em cima', up]] : turning ? [['Gira', turning], ['De frente', front], ['Em cima', up]]
       : !rotation || watching === null ? [['De frente', front], ['Em cima', up]]
         : [['Para a câmera', cameraCenter(applyMove(state, move), watching)], ['Em cima', up]]
-    setText(this.gripLabel, this.finding ? 'Procure com o cubo assim, pela cor do centro' : !rotation ? 'Como segurar, pela cor do centro' : 'Vire até o cubo ficar assim, pela cor do centro')
+    setText(this.gripLabel, this.finding ? 'Procure com o cubo assim, pela cor do centro' : this.hidden ? 'Comece com o cubo assim, pela cor do centro' : !rotation ? 'Como segurar, pela cor do centro' : 'Vire até o cubo ficar assim, pela cor do centro')
     const key = rows.flat().join()
     if (this.gripColors.dataset.key !== key) {
       this.gripColors.dataset.key = key
@@ -481,7 +594,8 @@ export class GuideScreen implements FrameClient {
     const visual = lesson?.visual
     document.body.toggleAttribute('data-lesson', lesson !== undefined)
     this.lesson.hidden = !lesson
-    this.phases.hidden = !visual || this.opening
+    this.phases.hidden = !visual || this.opening || this.byHeart(lesson)
+    this.helps.hidden = !this.opening
     const stage = lesson && this.stages[lesson.stage]
     this.why.hidden = !stage
     this.basics.hidden = !this.opening || this.shownStage !== null
@@ -510,12 +624,18 @@ export class GuideScreen implements FrameClient {
     const seen = visual.seen ?? (places.length === 1 ? `Está ${places[0]}.`
       : visual.marks.map(({ piece }, i) => `${piece.length === 3 ? 'A quina' : 'O meio'} está ${places[i]}.`).join(' '))
     const behind = phase === 'find' && viewFor(markedStickers(state, visual.marks), true)[2] < 0
+    if (this.hidden && this.byHeart(lesson)) {
+      setText(this.lessonText, this.told === lesson ? `${seen} ${visual.place}` : 'Posicione o cubo e faça a fórmula. Se travar, peça uma dica.')
+      return
+    }
     setText(this.lessonText, phase === 'find' ? `${seen}${behind ? ' Na tela, o cubo aparece visto por trás.' : ''}` : phase === 'place' ? visual.place : visual.formula!)
   }
 
   /** Destaca no modelo o que a lição pede para olhar e escolhe por que lado mostrá-lo. */
-  private renderFocus(state: string, steps: readonly GuidedMove[], visual: Visual | undefined) {
+  private renderFocus(state: string, steps: readonly GuidedMove[], lesson: Lesson | undefined) {
     const { app, finding } = this
+    // De memória, nada é destacado até a pessoa pedir.
+    const visual = this.hidden && this.byHeart(lesson) && this.told !== lesson ? undefined : lesson?.visual
     const stage = this.opening ? this.stages[this.shownLesson!.stage]! : null
     const slots = finding ? [] : visual?.slots ?? []
     const key = stage ? stage.name : visual ? JSON.stringify([visual.marks, slots]) : ''
@@ -549,6 +669,30 @@ export class GuideScreen implements FrameClient {
 
   private explained: Lesson | undefined
 
+  /** No fim, separa as fórmulas que ainda pedem treino das que já saem sozinhas. */
+  private renderSummary(done: boolean) {
+    const all = done ? this.log.summary() : []
+    this.summary.hidden = all.length === 0
+    const groups: [string, readonly Outcome[]][] = [['Vale treinar', ['erro', 'dica']], ['Sem pedir ajuda', ['sozinho']], ['Fórmulas que você usou', ['guiado']]]
+    this.summary.replaceChildren(...groups.flatMap(([title, outcomes]) => {
+      const own = all.filter(({ outcome }) => outcomes.includes(outcome))
+      if (own.length === 0) return []
+      const heading = document.createElement('h2')
+      heading.className = 'label'
+      heading.textContent = title
+      const list = document.createElement('ul')
+      list.append(...own.map(({ formula, stage, times, alone, outcome }) => {
+        const item = document.createElement('li')
+        const [letters, detail] = [document.createElement('strong'), document.createElement('span')]
+        letters.textContent = formula
+        detail.textContent = `${capitalize(stage)}${times > 1 ? `, ${times} vezes` : ''}${times > 1 && alone > 0 && outcome !== 'sozinho' ? `, ${alone} sem ajuda` : ''}`
+        item.append(letters, detail)
+        return item
+      }))
+      return [heading, list]
+    }))
+  }
+
   private title(state: string, move: Move) {
     if (!isRotation(move) || this.watching === null || !this.names) return describeMove(move)
     return `Mostre o centro ${this.names[cameraCenter(applyMove(state, move), this.watching)]} para a câmera`
@@ -556,28 +700,32 @@ export class GuideScreen implements FrameClient {
 
   render() {
     this.meetLesson()
-    this.renderStatus()
     const { steps, index, current, state } = this.app.player
+    const { hidden } = this
+    if (current?.formula && current.lesson && !this.quiet) this.log.mark(current.lesson, this.app.help === 'guiado' ? 'guiado' : 'dica')
+    this.renderStatus()
     const { session } = this.reread
     const done = !current && !session && isSolved(state)
     const { turn, total } = progressAt(steps, index)
-    setText(this.instruction, session ? this.rereadTexts(session)[0] : this.failure || (current ? this.opening ? capitalize(this.stages[current.lesson!.stage]!.name) : this.finding ? current.lesson!.visual!.find : this.title(state, current) : done ? (total ? 'Cubo resolvido' : 'O cubo já está resolvido') : 'Calculando a solução'))
+    setText(this.instruction, session ? this.rereadTexts(session)[0] : this.failure || (current ? this.opening ? capitalize(this.stages[current.lesson!.stage]!.name) : this.finding ? current.lesson!.visual!.find : hidden ? current.formula ? 'Faça a fórmula de memória' : 'Faça esta parte de memória' : this.title(state, current) : done ? (total ? 'Cubo resolvido' : 'O cubo já está resolvido') : 'Calculando a solução'))
     const lesson = current?.lesson
     this.renderLesson(state, current)
-    this.renderFocus(state, steps, lesson?.visual)
+    this.renderFocus(state, steps, lesson)
     setText(this.stageName, lesson ? `Etapa ${lesson.stage + 1} de ${this.stages.length}${this.opening ? '' : `: ${this.stages[lesson.stage]!.name}`}` : current ? 'Solução' : '')
     setText(this.count, session ? `${session.count} de 6 faces lidas` : current ? `${isRotation(current) ? 'Antes do movimento' : 'Movimento'} ${turn} de ${total}` : done && total ? `${total} movimentos` : '')
     this.renderProgress(steps, index)
     const tip = this.renderGrip(state, current ?? null)
-    const learned = done && total && steps.at(-1)?.lesson ? `Você chegou ao fim do método ${this.app.method === 'cfop' ? 'CFOP' : 'de camadas'}. Embaralhe e tente reconhecer cada caso antes de olhar a tela. ` : ''
+    const learned = done && total && steps.at(-1)?.lesson ? `Você chegou ao fim do método ${this.app.method === 'cfop' ? 'CFOP' : 'de camadas'}. ${this.app.help === 'guiado' ? 'Na próxima, tente com dicas: a fórmula fica com você.' : ''} ` : ''
     setText(this.hold, this.opening ? '' : current ? tip
       : learned + (done && total && this.references ? 'Se o seu cubo não ficou assim, algum movimento saiu diferente. Escaneie de novo para continuar de onde ele está.' : ''))
     this.hold.hidden = this.hold.textContent === ''
+    this.renderSummary(done)
     this.sequence.hidden = !current || this.opening
     setText(this.ribbonLabel, current?.formula ? 'Fórmula' : lesson ? 'Giros desta parte' : 'Todos os giros')
     this.previous.disabled = index === 0
     this.replay.disabled = !current
-    setText(this.next, this.waiting ? 'Continuar' : 'Avançar')
+    setText(this.replay, hidden ? 'Ver dica' : 'Repetir')
+    setText(this.next, this.waiting ? 'Continuar' : hidden ? 'Já fiz' : 'Avançar')
     this.next.disabled = !current
 
     // Com lições, são dezenas de giros: mostra só os da lição atual.
@@ -589,15 +737,19 @@ export class GuideScreen implements FrameClient {
       for (last = index; steps[last]?.lesson === group;) last++
     }
     const shown = steps.slice(first, last)
+    // Os giros que a pessoa faz sozinha só aparecem depois de feitos.
+    const secret = (i: number) => first + i >= index && isHidden(shown[i]!, this.app.help) && !this.corrected.has(shown[i]!.lesson!) && !(first + i === index && !this.quiet)
+    const label = (i: number) => (secret(i) ? '?' : formatMove(shown[i]!))
     // Os passos que faltam podem mudar no meio do caminho.
-    if (shown.length !== this.ribbon.childElementCount || shown.some((move, i) => this.ribbon.children[i]!.textContent !== formatMove(move)))
-      this.ribbon.replaceChildren(...shown.map((move) => {
+    if (shown.length !== this.ribbon.childElementCount || shown.some((_, i) => this.ribbon.children[i]!.textContent !== label(i)))
+      this.ribbon.replaceChildren(...shown.map((_, i) => {
         const item = document.createElement('li')
-        item.textContent = formatMove(move)
+        item.textContent = label(i)
+        if (secret(i)) item.setAttribute('aria-label', 'giro escondido')
         return item
       }))
     ;[...this.ribbon.children].forEach((item, i) => {
-      item.classList.toggle('rotation', isRotation(shown[i]!))
+      item.classList.toggle('rotation', !secret(i) && isRotation(shown[i]!))
       item.classList.toggle('formula', shown[i]!.formula === true)
       item.classList.toggle('done', first + i < index)
       if (first + i === index) item.setAttribute('aria-current', 'step')

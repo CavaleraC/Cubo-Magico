@@ -30,9 +30,10 @@ Para experimentar sem um cubo, vá em **Ajustes → Usar embaralhamento simulado
 | 📷 **Leitura** | Encontra o cubo em qualquer parte da imagem e lê as faces em tempo real, sem fotos nem grade fixa |
 | 🎨 **Cores** | Calibra as cores pela luz do ambiente, separa vermelho de laranja e desconta reflexos |
 | ✅ **Revisão** | Mostra o cubo planificado, permite corrigir adesivos e avisa quando o cubo lido é impossível |
-| 🧠 **Solução** | Método rápido, por camadas ou CFOP, calculado em segundo plano para não travar a tela |
+| 🧮 **Solução** | Método rápido, por camadas ou CFOP, calculado em segundo plano para não travar a tela |
 | 🧭 **Guia** | Cubo em 3D com seta, instrução em português, como segurar e quanto falta |
 | 🎓 **Lições** | Cada etapa abre com o objetivo e o porquê; o cubo destaca a peça a procurar e o lugar para onde ela vai |
+| 🧠 **Prática** | Três níveis de ajuda: guiado, com dicas e de memória. A câmera confere a fórmula inteira, e o resumo mostra quais vale treinar |
 | 👁️ **Conferência** | A câmera acompanha os giros, avança sozinha e refaz os passos quando um giro sai errado; se a tela e o cubo se separarem, relê as faces ali mesmo |
 | 🔒 **Privacidade** | As imagens são lidas na memória do aparelho e nunca são gravadas nem enviadas; a versão compilada bloqueia conexões com outros endereços |
 
@@ -48,7 +49,7 @@ Para experimentar sem um cubo, vá em **Ajustes → Usar embaralhamento simulado
 |---|---|
 | `→` | Avançar |
 | `←` | Voltar |
-| `↓` | Repetir a demonstração |
+| `↓` | Repetir a demonstração ou, na prática, ver uma dica |
 
 ## 💡 Dicas
 
@@ -89,7 +90,7 @@ O arquivo `.github/workflows/publicar.yml` testa, compila e publica a cada envio
 | `src/vision` | Detecção do cubo na imagem e reconhecimento das cores |
 | `src/scan` | Junção das faces lidas em qualquer ordem |
 | `src/solver` | Solução rápida, com o min2phase, por camadas e CFOP |
-| `src/guide` | Planejamento e descrição dos passos |
+| `src/guide` | Planejamento e descrição dos passos, lições e prática |
 | `src/track` | Comparação do cubo real com o passo esperado |
 | `src/render3d` | Cubo 3D, seta e animações |
 | `src/ui` | Telas e estilos |

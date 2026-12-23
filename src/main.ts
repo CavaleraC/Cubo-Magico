@@ -7,8 +7,9 @@ import { randomMoves } from './cube/scramble'
 import { SOLVED, UNKNOWN } from './cube/state'
 import { DEFAULT_COLOR_NAMES } from './cube/validate'
 import { LEFT_VIEW } from './guide/focus'
-import { METHODS, type Method } from './guide/lesson'
+import { METHODS } from './guide/lesson'
 import { isRotation } from './guide/plan'
+import { HELPS } from './guide/practice'
 import { TurnArrow } from './render3d/arrow'
 import { CubeModel } from './render3d/model'
 import { Player } from './render3d/player'
@@ -40,7 +41,7 @@ const player = new Player(model, {
   onStep: () => { if (app.screen === 'guide') guide?.render() },
   // Com a webcam, a seta de virar o cubo fica no vídeo: a do modelo apontaria para o lado oposto.
   onArrow: (move) => arrow.show(move && isRotation(move) && guide?.mirrored ? null : move, fromLeft),
-  waiting: () => app.screen === 'guide' && guide?.waiting === true,
+  waiting: () => app.screen === 'guide' && guide?.quiet === true,
   onRewind: () => view?.dip(),
   onWake: () => view?.wake(),
   reducedMotion: () => reducedMotion.matches,
@@ -52,6 +53,7 @@ const app: App = {
   solver: new SolverClient(),
   session: new ScanSession(),
   method: 'camadas',
+  help: 'guiado',
   cameraFacesUser: true,
   screen: 'scan',
   setMirrored(mirrored) {
@@ -89,26 +91,27 @@ try {
     '<p class="no-3d">Não foi possível abrir o cubo em 3D. Ative a aceleração de hardware nas configurações do navegador e recarregue a página.</p>'
 }
 
-// A escolha do método aparece na revisão e no guia, sempre igual, e fica guardada no aparelho.
-const METHOD_KEY = 'metodo'
-const methodFields = [...document.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-method]')]
-function chooseMethod(method: Method) {
-  app.method = method
-  for (const field of methodFields) {
-    if (field instanceof HTMLInputElement) field.checked = field.value === method
-    else field.value = method
+/** Uma escolha que aparece em mais de uma tela, sempre igual, e fica guardada no aparelho. */
+function remember<T extends string>(name: string, attribute: string, values: readonly T[], initial: T, choose: (value: T) => void, changed: () => void) {
+  const fields = [...document.querySelectorAll<HTMLSelectElement | HTMLInputElement>(`[${attribute}]`)]
+  const set = (value: T) => {
+    choose(value)
+    for (const field of fields) {
+      if (field instanceof HTMLInputElement) field.checked = field.value === value
+      else field.value = value
+    }
   }
+  let saved: string | null = null
+  try { saved = localStorage.getItem(name) } catch { /* Armazenamento bloqueado: vale só para esta visita. */ }
+  set(values.find((value) => value === saved) ?? initial)
+  for (const field of fields) field.addEventListener('change', () => {
+    set(field.value as T)
+    try { localStorage.setItem(name, field.value) } catch { /* Idem. */ }
+    changed()
+  })
 }
-try {
-  const saved = localStorage.getItem(METHOD_KEY)
-  app.method = METHODS.find((method) => method === saved) ?? app.method
-} catch { /* Armazenamento bloqueado: vale só para esta visita. */ }
-chooseMethod(app.method)
-for (const field of methodFields) field.addEventListener('change', () => {
-  chooseMethod(field.value as Method)
-  try { localStorage.setItem(METHOD_KEY, app.method) } catch { /* Idem. */ }
-  if (app.screen === 'guide') guide!.changeMethod()
-})
+remember('metodo', 'data-method', METHODS, app.method, (method) => { app.method = method }, () => { if (app.screen === 'guide') guide!.changeMethod() })
+remember('ajuda', 'data-help', HELPS, app.help, (help) => { app.help = help }, () => { if (app.screen === 'guide') guide!.changeHelp() })
 
 const viewfinder = new Viewfinder(app)
 guide = new GuideScreen(app, viewfinder)
