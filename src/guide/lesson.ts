@@ -30,18 +30,13 @@ export const STAGES: Readonly<Record<Method, readonly Stage[]>> = {
   curto: [],
   camadas: [
     {
-      name: 'preparar a cruz', done: 'Os meios brancos estão prontos para descer.', marks: edges('U'),
-      goal: 'Vamos juntar os quatro meios brancos em volta do centro amarelo, como uma flor.',
-      why: 'Em cima há espaço para juntar os meios sem desmanchar nada. Depois, cada um desce direto para o lugar certo.',
-    },
-    {
-      name: 'finalizar a cruz', done: 'A cruz branca está pronta.', marks: edges('U'),
-      goal: 'Cada meio branco vai descer para junto do centro branco, do lado da cor dele.',
-      why: 'Um meio só está no lugar quando as duas cores dele combinam com os centros. Por isso a cor do lado é alinhada antes de descer.',
+      name: 'cruz branca', done: 'A cruz branca está pronta.', marks: edges('U'),
+      goal: 'Com o branco em cima, vamos montar a cruz na face branca: os quatro meios brancos em volta do centro branco.',
+      why: 'Um meio só está no lugar quando as duas cores dele combinam com os centros. Por isso cada um vai para o lado da cor dele, e não para qualquer ponta da cruz.',
     },
     {
       name: 'primeira camada', done: 'A primeira camada está pronta.', marks: corners('U'),
-      goal: 'As quatro quinas brancas vão descer e completar a camada de baixo.',
+      goal: 'Agora o branco fica embaixo. As quatro quinas brancas vão descer e completar essa camada.',
       why: 'A fórmula abre espaço, encaixa a quina e devolve o que tirou do lugar. A cruz se desmancha no meio do caminho e volta no fim.',
     },
     {

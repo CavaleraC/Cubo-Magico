@@ -27,7 +27,7 @@ export const BOTTOM_CORNERS = SIDES.map((s, i) => pieceAt(['D', s, side(i + 1)])
 export const BOTTOM_EDGES = SIDES.map((s) => pieceAt(['D', s]))
 export const MIDDLE_EDGES = SIDES.map((s, i) => pieceAt([s, side(i + 1)]))
 
-/** O cubo na mão, com o amarelo em cima, e os giros feitos até aqui. */
+/** O cubo com o amarelo em cima, e os giros feitos até aqui. */
 export class Hands {
   readonly turns: GuidedMove[] = []
 

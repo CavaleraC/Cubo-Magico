@@ -1,8 +1,9 @@
 import type { Face } from '../cube/geometry'
-import { applyMove, type Turns } from '../cube/moves'
+import { applyMove, type Move, type Turns } from '../cube/moves'
 import { isSolved } from '../cube/state'
 import { pieceKey } from '../guide/focus'
-import { visualLesson, type GuidedMove, type Lesson } from '../guide/lesson'
+import { visualLesson, type GuidedMove } from '../guide/lesson'
+import { CROSS_HOME, CROSS_MOVES, EDGE_SPOTS, crossDistances, crossMoves, encode } from './cross'
 import {
   BOTTOM_CORNERS, BOTTOM_EDGES, Hands, MIDDLE_EDGES, SIDES, TOP_CORNERS, TOP_EDGES, WHITE, YELLOW, merge, name, repeat, shortest, side,
 } from './hands'
@@ -11,6 +12,7 @@ import {
  * Método de camadas para iniciantes, com as etapas, as fórmulas e as posições do
  * tutorial "Fórmulas Básicas" do CuboVelocidade, de Renan Cerpe:
  * https://cubovelocidade.com.br/tutorial/formulas-metodo-basico-resolver-montar-cubo-magico-3x3x3/
+ * A exceção é a cruz: ela é montada direto na face branca, sem passar pela amarela.
  */
 const FORMULAS = {
   cornerRight: "R U R'",
@@ -45,13 +47,13 @@ const feminine = (text: string) => text.replace(/(vermelh|amarel|branc)o/g, '$1a
 /** A peça que está nesses adesivos. */
 const pieceIn = (hands: Hands, stickers: readonly number[]) => pieceKey(hands.colors(stickers))
 
-const isPetal = (hands: Hands, i: number) => hands.state[TOP_EDGES[i]![0]!] === WHITE
-
-/** O meio branco da face `i` já está na cruz, embaixo e junto do centro da sua cor. */
+/** O meio branco da face `i` já está na cruz, junto do centro da sua cor. */
 const isPlaced = (hands: Hands, i: number) => hands.fits(BOTTOM_EDGES[i]!)
+/** Na cruz, o branco fica em cima, à vista: ela é montada na própria face branca. */
+const WHITE_UP = { grip: { up: WHITE } } as const
 
 /**
- * A cruz já está montada, mas a camada de baixo ficou girada: basta voltá-la,
+ * A cruz já está montada, mas a camada do branco ficou girada: basta voltá-la,
  * sem desmanchar o que a pessoa fez.
  */
 function alignCross(hands: Hands) {
@@ -59,90 +61,67 @@ function alignCross(hands: Hands) {
     const turned = new Hands(applyMove(hands.state, { base: 'D', turns: n as Turns }))
     return SIDES.every((_, i) => isPlaced(turned, i))
   })
-  if (turns) hands.turn('D', turns, visualLesson(1, {
+  if (turns) hands.turn('D', turns, visualLesson(0, {
     goal: 'Alinhe a cruz branca',
-    find: 'Olhe a cruz branca, embaixo',
-    seen: 'Ela já está montada, mas a camada de baixo está girada.',
-    place: 'Gire a camada de baixo até os meios combinarem com os centros.',
+    find: 'Olhe a cruz branca',
+    seen: 'Ela já está montada, mas a camada dela está girada.',
+    place: 'Gire a camada do branco até os meios combinarem com os centros.',
     marks: SIDES.map((s) => ({ piece: pieceKey([WHITE, hands.center(s)]) })),
-  }))
+  }), WHITE_UP)
+}
+
+/** Onde está o adesivo branco do meio que vai para a face lateral `i`. */
+function whiteSpot(hands: Hands, i: number) {
+  const color = hands.center(SIDES[i]!)
+  const edge = [...TOP_EDGES, ...MIDDLE_EDGES, ...BOTTOM_EDGES].find((stickers) => {
+    const colors = hands.colors(stickers)
+    return colors.includes(WHITE) && colors.includes(color)
+  })!
+  return EDGE_SPOTS.indexOf(edge.find((sticker) => hands.state[sticker] === WHITE)!)
+}
+
+/** Leva o meio da face `i` direto para a cruz. Os que já estavam nela terminam onde estavam. */
+function placeEdge(hands: Hands, i: number) {
+  const color = hands.center(SIDES[i]!)
+  const placed = SIDES.map((_, k) => k).filter((k) => isPlaced(hands, k))
+  const group = [...placed, i]
+  const distance = crossDistances(group.map((k) => CROSS_HOME[k]!))
+  const go = crossMoves()
+  let spots = group.map((k) => whiteSpot(hands, k))
+  const moves: Move[] = []
+  let moved = false
+  while (distance[encode(spots)]! > 0) {
+    // Começar pela face em que a lição anterior acabou emendaria as duas num giro só. Um giro a mais evita isso.
+    const last = moves.length === 0 ? hands.turns.at(-1)?.base : undefined
+    const { move, next } = CROSS_MOVES.filter(({ base }) => hands.center(base as Face) !== last)
+      .map((move) => ({ move, next: spots.map((spot) => go[CROSS_MOVES.indexOf(move)]![spot]!) }))
+      .reduce((a, b) => (distance[encode(b.next)]! < distance[encode(a.next)]! ? b : a))
+    spots = next
+    moves.push(move)
+    moved ||= distance[encode(spots)]! > 0 && placed.some((k, n) => spots[n] !== CROSS_HOME[k])
+  }
+  const piece = pieceKey([WHITE, color])
+  const lesson = visualLesson(0, {
+    goal: `Encaixe o meio branco e ${name(color)}`,
+    find: `Encontre o meio branco e ${name(color)}`,
+    place: `Leve-o para o lugar marcado, na face branca: o branco junto do centro branco, e o ${name(color)} junto do centro ${name(color)}.${moved ? ' No caminho a cruz se mexe, mas volta no fim.' : ''}`,
+    marks: [{ piece }],
+    slots: [piece],
+  })
+  for (const { base, turns } of moves) hands.turn(base as Face, turns, lesson, WHITE_UP)
 }
 
 /**
- * Etapa 1: meios brancos em volta do centro amarelo. Os que já estão no lugar,
- * embaixo, ficam lá: quem chega com a cruz pronta passa direto por aqui.
+ * Etapa 1: a cruz, montada direto na face branca, um meio por vez. Os que já
+ * estão no lugar ficam lá. Entre todas as ordens, vale a mais curta.
  */
-function daisy(hands: Hands) {
-  repeat(() => {
-    const ready = SIDES.flatMap((_, i) => [isPetal(hands, i), isPlaced(hands, i)]).filter(Boolean).length
-    if (ready === 4) return false
-    const options: ((copy: Hands) => void)[] = []
-    /** Leva a peça para cima. Ensaia antes numa cópia, para saber em que lugar ela vai parar. */
-    const carry = (color: Face, go: (h: Hands, lesson: Lesson) => void) => options.push((h) => {
-      const piece = pieceKey([WHITE, color])
-      const trial = h.copy()
-      go(trial, { stage: 0, text: '' })
-      const end = SIDES.find((_, i) => pieceIn(trial, TOP_EDGES[i]!) === piece)!
-      go(h, visualLesson(0, {
-        goal: `Leve o meio branco e ${name(color)} para cima`,
-        find: `Encontre o meio branco e ${name(color)}`,
-        place: 'Leve-o para junto do centro amarelo, no lugar marcado, com o branco para cima.',
-        marks: [{ piece }],
-        slots: [pieceKey([YELLOW, trial.center(end)])],
-      }))
-    })
-    /** Gira a camada de cima até não haver pétala sobre a face `i`, para não desmanchá-la. */
-    const clear = (h: Hands, i: number, lesson: Lesson) => {
-      // Um giro U leva a face da direita para a da frente.
-      const free = [0, 1, 3, 2].find((u) => !isPetal(h, (i + u) % 4))!
-      h.turn('U', free, lesson)
-    }
-    /** Meio na camada do meio: gira a face em que o branco não está. */
-    const lift = (h: Hands, slot: number, lesson: Lesson) => {
-      const whiteFirst = h.state[MIDDLE_EDGES[slot]![0]!] === WHITE
-      // A peça fica entre as faces `slot` e `slot + 1`.
-      const turning = whiteFirst ? slot + 1 : slot
-      clear(h, turning % 4, lesson)
-      h.turn(side(turning), whiteFirst ? 1 : 3, lesson)
-    }
-    SIDES.forEach((s, i) => {
-      const [a, b] = hands.colors(MIDDLE_EDGES[i]!) as [Face, Face]
-      if (a === WHITE || b === WHITE) carry(a === WHITE ? b : a, (h, lesson) => lift(h, i, lesson))
-      const [down, front] = hands.colors(BOTTOM_EDGES[i]!) as [Face, Face]
-      if (down === WHITE && !isPlaced(hands, i)) carry(front, (h, lesson) => { clear(h, i, lesson); h.turn(s, 2, lesson) })
-      if (front === WHITE) carry(down, (h, lesson) => { clear(h, i, lesson); h.turn(s, 1, lesson); lift(h, (i + 3) % 4, lesson) })
-      const [top, outer] = hands.colors(TOP_EDGES[i]!) as [Face, Face]
-      if (outer === WHITE) carry(top, (h, lesson) => { h.turn(s, 1, lesson); lift(h, i, lesson) })
-    })
-    shortest(hands, options)
-    return true
-  })
-}
-
-/** Etapa 2: cada pétala desce para o lado do branco, sobre o centro da sua cor. */
 function whiteCross(hands: Hands) {
-  repeat(() => {
-    const petals = SIDES.map((_, i) => i).filter((i) => isPetal(hands, i))
-    if (petals.length === 0) return false
-    shortest(hands, petals.map((i) => (h) => {
-      const color = h.state[TOP_EDGES[i]![1]!] as Face
-      const home = SIDES.findIndex((s) => h.center(s) === color)
-      const piece = pieceKey([WHITE, color])
-      const lesson = visualLesson(1, {
-        goal: `Desça o meio branco e ${name(color)}`,
-        find: `Encontre o meio branco e ${name(color)}`,
-        place: `Alinhe o ${name(color)} do meio com o centro ${name(color)} e gire essa face meia-volta: o branco desce para o lugar marcado.`,
-        marks: [{ piece }],
-        slots: [piece],
-      })
-      h.turn('U', i - home, lesson)
-      h.turn(side(home), 2, lesson)
-    }))
-    return true
-  })
+  const missing = SIDES.map((_, i) => i).filter((i) => !isPlaced(hands, i))
+  if (missing.length === 0) return
+  shortest(hands, missing.map((i) => (h) => { placeEdge(h, i); whiteCross(h) }))
 }
 
-/** Etapa 3: as quinas brancas descem para o lugar delas, entre os centros das suas cores. */
+/** Etapa 2: as quinas brancas descem para o lugar delas, entre os centros das suas cores. */
 function firstLayer(hands: Hands) {
   repeat(() => {
     const options = TOP_CORNERS.flatMap((stickers, i) => {
@@ -153,7 +132,7 @@ function firstLayer(hands: Hands) {
         const own = colors.filter((c) => c !== WHITE)
         const sides = name(h.center(side(home)), h.center(side(home + 1)))
         const piece = pieceKey(colors)
-        const lesson = (hand: 'direita' | 'esquerda', white: string) => visualLesson(2, {
+        const lesson = (hand: 'direita' | 'esquerda', white: string) => visualLesson(1, {
           goal: `Encaixe a quina branca, ${feminine(name(...own))}`,
           find: `Encontre a quina branca, ${feminine(name(...own))}`,
           place: `Deixe-a em cima do lugar marcado, na frente, à ${hand}.`,
@@ -173,7 +152,7 @@ function firstLayer(hands: Hands) {
       const wrong = BOTTOM_CORNERS.findIndex((stickers) => !hands.fits(stickers))
       if (wrong < 0) return false
       hands.face(wrong)
-      hands.formula(FORMULAS.cornerRight, visualLesson(2, {
+      hands.formula(FORMULAS.cornerRight, visualLesson(1, {
         goal: 'Solte a quina branca presa',
         find: 'Encontre a quina branca presa embaixo',
         seen: 'Ela está na camada de baixo, mas fora do lugar ou virada.',
@@ -188,7 +167,7 @@ function firstLayer(hands: Hands) {
   })
 }
 
-/** Etapa 4: meios sem amarelo descem para a camada do meio. */
+/** Etapa 3: meios sem amarelo descem para a camada do meio. */
 function secondLayer(hands: Hands) {
   repeat(() => {
     const options = TOP_EDGES.flatMap((stickers, i) => {
@@ -199,7 +178,7 @@ function secondLayer(hands: Hands) {
         h.face(home)
         const toRight = h.center('R') === top
         const piece = pieceKey([outer, top])
-        const lesson = visualLesson(3, {
+        const lesson = visualLesson(2, {
           goal: `Encaixe o meio ${name(outer, top)}`,
           find: `Encontre o meio ${name(outer, top)}`,
           place: `Alinhe-o em cima do centro ${name(outer)}, de frente para você.`,
@@ -214,7 +193,7 @@ function secondLayer(hands: Hands) {
       const wrong = MIDDLE_EDGES.findIndex((stickers) => !hands.fits(stickers))
       if (wrong < 0) return false
       hands.face(wrong)
-      hands.formula(FORMULAS.middleRight, visualLesson(3, {
+      hands.formula(FORMULAS.middleRight, visualLesson(2, {
         goal: 'Solte o meio preso',
         find: 'Encontre o meio preso na segunda camada',
         seen: 'Ele não tem amarelo, mas está fora do lugar ou virado.',
@@ -229,13 +208,13 @@ function secondLayer(hands: Hands) {
   })
 }
 
-/** Etapa 5: quatro meios amarelos para cima. */
+/** Etapa 4: quatro meios amarelos para cima. */
 function yellowCross(hands: Hands) {
   repeat(() => {
     const up = SIDES.map((_, i) => hands.state[TOP_EDGES[i]![0]!] === YELLOW)
     const count = up.filter(Boolean).length
     if (count === 4) return false
-    const lesson = (seen: string, place: string, formula: string) => visualLesson(4, {
+    const lesson = (seen: string, place: string, formula: string) => visualLesson(3, {
       goal: 'Forme a cruz amarela',
       find: 'Olhe o amarelo dos meios de cima',
       seen, place, formula,
@@ -263,7 +242,7 @@ function yellowCross(hands: Hands) {
   })
 }
 
-/** Etapa 6: as quinas amarelas viram para cima, repetindo uma só fórmula. */
+/** Etapa 5: as quinas amarelas viram para cima, repetindo uma só fórmula. */
 function yellowFace(hands: Hands) {
   repeat(() => {
     /** Para onde olha o amarelo de cada quina, segurando o cubo com a face `front` na frente. */
@@ -275,7 +254,7 @@ function yellowFace(hands: Hands) {
     const front = SIDES.findIndex((_, i) => YELLOW_FACE[seen(i)])
     hands.face(front)
     const [found, place] = YELLOW_FACE[seen(0)]!
-    hands.formula(FORMULAS.yellowFace, visualLesson(5, {
+    hands.formula(FORMULAS.yellowFace, visualLesson(4, {
       goal: 'Deixe a face de cima toda amarela',
       find: 'Olhe o amarelo das quinas de cima',
       seen: found,
@@ -290,7 +269,7 @@ function yellowFace(hands: Hands) {
 /** Quinas da mesma cor em cima da face lateral `i`. */
 const matching = ({ state }: Hands, i: number) => state[TOP_CORNERS[i]![1]!] === state[TOP_CORNERS[(i + 3) % 4]![2]!]
 
-/** Etapa 7: cada quina amarela vai para o lugar dela. */
+/** Etapa 6: cada quina amarela vai para o lugar dela. */
 function lastCorners(hands: Hands) {
   const goal = 'Leve as quinas amarelas para o lugar'
   const all = (h: Hands) => TOP_CORNERS.map((corner) => ({ piece: pieceIn(h, corner) }))
@@ -299,7 +278,7 @@ function lastCorners(hands: Hands) {
     if (pairs.length === 4) return false
     h.face(pairs[0] ?? 0)
     const color = h.state[TOP_CORNERS[0]![1]!] as Face
-    h.formula(FORMULAS.corners, visualLesson(6, {
+    h.formula(FORMULAS.corners, visualLesson(5, {
       goal,
       find: 'Procure um lado com duas quinas da mesma cor',
       seen: `Este lado tem duas quinas da mesma cor: ${name(color)}.`,
@@ -314,7 +293,7 @@ function lastCorners(hands: Hands) {
     // Qualquer posição serve: fica com a que deixa o caminho mais simples.
     shortest(hands, [0, 1, 2, 3].map((front) => (h) => {
       h.face(front)
-      h.formula(FORMULAS.corners, visualLesson(6, {
+      h.formula(FORMULAS.corners, visualLesson(5, {
         goal,
         find: 'Procure um lado com duas quinas da mesma cor',
         seen: 'Nenhum lado tem duas quinas da mesma cor.',
@@ -326,7 +305,7 @@ function lastCorners(hands: Hands) {
     }))
   }
   const corner = hands.state[TOP_CORNERS[0]![1]!]
-  hands.turn('U', -SIDES.findIndex((s) => hands.center(s) === corner), visualLesson(6, {
+  hands.turn('U', -SIDES.findIndex((s) => hands.center(s) === corner), visualLesson(5, {
     goal: 'Alinhe a camada de cima',
     find: 'Olhe as quinas de cima',
     seen: 'Elas já estão na ordem certa.',
@@ -335,7 +314,7 @@ function lastCorners(hands: Hands) {
   }))
 }
 
-/** Etapa 8: os últimos meios trocam de lugar entre si. */
+/** Etapa 7: os últimos meios trocam de lugar entre si. */
 function lastEdges(hands: Hands) {
   const fits = (h: Hands, i: number) => h.fits(TOP_EDGES[i]!)
   const finish = (h: Hands) => {
@@ -345,7 +324,7 @@ function lastEdges(hands: Hands) {
     const clockwise = h.state[TOP_EDGES[0]![1]!] === h.center('L')
     const color = name(h.center(clockwise ? 'L' : 'R'))
     const piece = pieceIn(h, TOP_EDGES[0]!)
-    h.formula(FORMULAS[clockwise ? 'edgesClockwise' : 'edgesCounter'], visualLesson(7, {
+    h.formula(FORMULAS[clockwise ? 'edgesClockwise' : 'edgesCounter'], visualLesson(6, {
       goal: 'Leve os últimos meios para o lugar',
       find: 'Procure uma face já pronta',
       seen: `Uma face está pronta. Na oposta, o meio ${color} está fora do lugar.`,
@@ -359,7 +338,7 @@ function lastEdges(hands: Hands) {
   else {
     shortest(hands, [0, 1, 2, 3].flatMap((front) => (['edgesClockwise', 'edgesCounter'] as const).map((formula) => (h: Hands) => {
       h.face(front)
-      h.formula(FORMULAS[formula], visualLesson(7, {
+      h.formula(FORMULAS[formula], visualLesson(6, {
         goal: 'Leve os últimos meios para o lugar',
         find: 'Procure uma face já pronta',
         seen: 'Nenhuma face está pronta.',
@@ -376,7 +355,7 @@ function lastEdges(hands: Hands) {
 export function solveLayers(state: string): GuidedMove[] {
   if (isSolved(state)) return []
   const hands = new Hands(state)
-  for (const stage of [alignCross, daisy, whiteCross, firstLayer, secondLayer, yellowCross, yellowFace, lastCorners, lastEdges]) stage(hands)
+  for (const stage of [alignCross, whiteCross, firstLayer, secondLayer, yellowCross, yellowFace, lastCorners, lastEdges]) stage(hands)
   if (!isSolved(hands.state)) throw new Error('O método de camadas devolveu uma solução incorreta.')
   return merge(hands.turns)
 }

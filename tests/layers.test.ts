@@ -31,7 +31,7 @@ const cubes = (seed: number, count: number) => {
 }
 
 describe('método de camadas', () => {
-  it('resolve 1.000 cubos, com etapas em ordem e o amarelo sempre em cima', () => {
+  it('resolve 1.000 cubos, com etapas em ordem, a cruz com o branco em cima e o resto com o amarelo', () => {
     let total = 0
     for (const state of cubes(51, 1000)) {
       const steps = planSteps(solveLayers(state), { start: state })
@@ -41,7 +41,7 @@ describe('método de camadas', () => {
       for (const step of steps) {
         expect(step.lesson!.stage).toBeGreaterThanOrEqual(stage)
         stage = step.lesson!.stage
-        if (!isRotation(step)) expect(held[centerIndex('U')]).toBe('D')
+        if (!isRotation(step)) expect(held[centerIndex('U')]).toBe(stage === 0 ? 'U' : 'D')
         held = applyMove(held, step)
       }
       expect(steps.some((m) => m.base === 'B' && !m.formula)).toBe(false)
@@ -60,10 +60,11 @@ describe('método de camadas', () => {
         const rest = solveLayers(stopped)
         expect(rest[0]!.lesson!.stage).toBeGreaterThanOrEqual(stage)
         // Só a cruz e a primeira camada podem girar inteiras sem desmanchar outra coisa.
-        if (stage !== 2 && stage !== 3) continue
-        const turned = applyMoves(stopped, parseMoves(['D', 'D2', "D'"][cut % 3]!))
+        if (stage !== 1 && stage !== 2) continue
+        const white = stage === 1 ? 'U' : 'D'
+        const turned = applyMoves(stopped, parseMoves(white + ['', '2', "'"][cut % 3]!))
         const [first, ...others] = solveLayers(turned)
-        expect(first).toMatchObject({ base: 'U', lesson: { stage: 1 } })
+        expect(first).toMatchObject({ base: 'U', lesson: { stage: 0 } })
         expect(others.every((m) => m.lesson!.stage >= stage)).toBe(true)
         expect(isSolved(applyMoves(turned, planSteps([first!, ...others], { start: turned })))).toBe(true)
       }
@@ -87,9 +88,6 @@ describe('método de camadas', () => {
   })
 
   it('cada etapa termina com o que ela promete, e nada antes se perde', () => {
-    /** Cada meio branco é uma pétala em cima ou já está no lugar, na cruz. */
-    const ready = (s: string) => [7, 5, 1, 3].filter((i) => s[i] === 'U').length
-      + [[28, 25], [32, 16], [34, 52], [30, 43]].filter((edge) => isHome(s, edge)).length
     const isHome = (s: string, stickers: readonly number[]) => stickers.every((i) => s[i] === s[Math.floor(i / 9) * 9 + 4])
     for (const state of cubes(53, 300)) {
       const steps = planSteps(solveLayers(state), { start: state })
@@ -100,18 +98,18 @@ describe('método de camadas', () => {
         const next = steps[i + 1]?.lesson?.stage ?? STAGES.length
         for (let s = reached.length; s < next; s++) reached.push(held)
       })
+      const crossOnTop = [1, 3, 5, 7, 10, 19, 37, 46]
       const whiteCross = [28, 30, 32, 34, 25, 16, 43, 52]
       const firstLayer = [...whiteCross, 27, 29, 33, 35, 24, 26, 15, 17, 42, 44, 51, 53]
       const twoLayers = [...firstLayer, 21, 23, 12, 14, 39, 41, 48, 50]
-      if (steps[0]!.lesson!.stage === 0) expect(ready(reached[0]!)).toBe(4)
-      expect(isHome(reached[1]!, whiteCross)).toBe(true)
-      expect(isHome(reached[2]!, firstLayer)).toBe(true)
-      expect(isHome(reached[3]!, twoLayers)).toBe(true)
-      expect(isHome(reached[4]!, [...twoLayers, 1, 3, 5, 7])).toBe(true)
+      expect(isHome(reached[0]!, crossOnTop)).toBe(true)
+      expect(isHome(reached[1]!, firstLayer)).toBe(true)
+      expect(isHome(reached[2]!, twoLayers)).toBe(true)
+      expect(isHome(reached[3]!, [...twoLayers, 1, 3, 5, 7])).toBe(true)
       const yellowFace = [...twoLayers, 0, 1, 2, 3, 5, 6, 7, 8]
-      expect(isHome(reached[5]!, yellowFace)).toBe(true)
-      expect(isHome(reached[6]!, [...yellowFace, 9, 11, 18, 20, 36, 38, 45, 47])).toBe(true)
-      expect(isSolved(reached[7]!)).toBe(true)
+      expect(isHome(reached[4]!, yellowFace)).toBe(true)
+      expect(isHome(reached[5]!, [...yellowFace, 9, 11, 18, 20, 36, 38, 45, 47])).toBe(true)
+      expect(isSolved(reached[6]!)).toBe(true)
     }
   })
 
@@ -189,6 +187,28 @@ describe('método de camadas', () => {
         if (slots && all[n + 1]) expect(all[n + 1]![0]!.lesson!.visual!.find === visual!.find && all[n + 1]![0]!.lesson!.stage === group[0]!.lesson!.stage).toBe(false)
       }
     }
+  })
+
+  it('monta a cruz direto na face branca, um meio por vez, sem perder os anteriores', () => {
+    const isHome = (s: string, [a, b]: readonly number[]) => s[a!] === 'U' && s[b!] === s[Math.floor(b! / 9) * 9 + 4]
+    let turns = 0
+    for (const state of cubes(60, 300)) {
+      let held = state
+      let placed: string[] = []
+      for (const group of groups(planSteps(solveLayers(state), { start: state }))) {
+        if (group[0]!.lesson!.stage > 0) break
+        const own = group.filter((m) => !isRotation(m)).length
+        expect(own).toBeLessThanOrEqual(6)
+        turns += own
+        held = applyMoves(held, group)
+        const now = [[7, 19], [5, 10], [1, 46], [3, 37]].filter((edge) => isHome(held, edge)).map(([, b]) => held[b!]!)
+        expect(placed.every((color) => now.includes(color))).toBe(true)
+        expect(now.length).toBeGreaterThan(placed.length)
+        placed = now
+      }
+      expect(placed).toHaveLength(4)
+    }
+    expect(turns / 300).toBeLessThan(12)
   })
 
   it('com a webcam, resolve sem giros escondidos fora das fórmulas', () => {

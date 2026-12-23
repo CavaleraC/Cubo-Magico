@@ -1,8 +1,9 @@
 import { centerIndex, type Face } from '../cube/geometry'
-import { FACE_TURNS, applyMove, applyMoves, invertMoves, isRotation, parseMoves, type Move, type Turns } from '../cube/moves'
+import { applyMove, applyMoves, invertMoves, isRotation, parseMoves, type Move, type Turns } from '../cube/moves'
 import { SOLVED, isSolved } from '../cube/state'
 import { pieceKey } from '../guide/focus'
 import { visualLesson, type GuidedMove, type Lesson } from '../guide/lesson'
+import { CROSS_HOME, CROSS_MOVES, EDGE_SPOTS, crossDistances, crossMoves, encode } from './cross'
 import { F2L, OLL, PLL, type Hand } from './formulas'
 import {
   BOTTOM_CORNERS, BOTTOM_EDGES, Hands, MIDDLE_EDGES, SIDES, TOP_CORNERS, TOP_EDGES, WHITE, YELLOW, effort, merge, name, shortest,
@@ -27,78 +28,35 @@ function cost(hands: Hands) {
 
 // ---------- Etapa 1: cruz ----------
 
-/** Posições em que o adesivo branco de um meio pode estar. */
-const EDGE_SPOTS = [...TOP_EDGES, ...MIDDLE_EDGES, ...BOTTOM_EDGES].flat()
-const SPOTS = EDGE_SPOTS.length
-const CROSS_MOVES: readonly Move[] = FACE_TURNS.flatMap((base) => ([1, 2, 3] as Turns[]).map((turns) => ({ base, turns })))
-const FAR = 127
-
-interface CrossTable { readonly distance: Int8Array; readonly go: readonly (readonly number[])[] }
-let crossTable: CrossTable | null = null
-
-/** Uma cruz é onde estão os quatro adesivos brancos, na ordem das faces laterais. */
-const encode = (spots: readonly number[]) => spots.reduce((code, spot) => code * SPOTS + spot, 0)
-function decode(code: number) {
-  const spots: number[] = []
-  for (let i = 3; i >= 0; i--) { spots[i] = code % SPOTS; code = Math.floor(code / SPOTS) }
-  return spots
-}
-const CROSS_DONE = encode(BOTTOM_EDGES.map(([white]) => EDGE_SPOTS.indexOf(white!)))
-
-/** Quantos giros faltam para cada uma das 190.080 cruzes possíveis. Calculado uma vez, no primeiro uso. */
-function crossDistances(): CrossTable {
-  if (crossTable) return crossTable
-  const label = (i: number) => String.fromCharCode(200 + i)
-  const labels = Array.from({ length: 54 }, (_, i) => label(i)).join('')
-  const go = CROSS_MOVES.map((move) => {
-    const after = applyMove(labels, move)
-    return EDGE_SPOTS.map((sticker) => EDGE_SPOTS.indexOf(after.indexOf(label(sticker))))
-  })
-  const distance = new Int8Array(SPOTS ** 4).fill(FAR)
-  distance[CROSS_DONE] = 0
-  let frontier = [CROSS_DONE]
-  for (let depth = 1; frontier.length > 0; depth++) {
-    const next: number[] = []
-    for (const code of frontier) {
-      const spots = decode(code)
-      for (const to of go) {
-        const reached = encode(spots.map((spot) => to[spot]!))
-        if (distance[reached] !== FAR) continue
-        distance[reached] = depth
-        next.push(reached)
-      }
-    }
-    frontier = next
-  }
-  return (crossTable = { distance, go })
-}
+const CROSS_DONE = encode(CROSS_HOME)
 
 /** A cruz direto embaixo, com o menor número de giros. Entre iguais, a que menos obriga a virar o cubo. */
 function cross(hands: Hands) {
-  const { distance, go } = crossDistances()
-  const start = encode(SIDES.map((s) => {
+  const distance = crossDistances(CROSS_HOME)
+  const go = crossMoves()
+  const start = SIDES.map((s) => {
     const color = hands.center(s)
     const edge = [...TOP_EDGES, ...MIDDLE_EDGES, ...BOTTOM_EDGES].find((stickers) => {
       const colors = hands.colors(stickers)
       return colors.includes(WHITE) && colors.includes(color)
     })!
     return EDGE_SPOTS.indexOf(edge.find((i) => hands.state[i] === WHITE)!)
-  }))
-  if (start === CROSS_DONE) return
+  })
+  if (encode(start) === CROSS_DONE) return
   /** Frente e trás ou direita e esquerda: passar de um par ao outro pede uma virada. */
   const axis = ({ base }: Move) => (base === 'F' || base === 'B' ? 1 : base === 'R' || base === 'L' ? 2 : 0)
   interface Path { readonly switches: number; readonly moves: readonly Move[] }
   const known = new Map<string, Path>()
-  const best = (code: number, last: number): Path => {
+  const best = (spots: readonly number[], last: number): Path => {
+    const code = encode(spots)
     if (code === CROSS_DONE) return { switches: 0, moves: [] }
     const key = `${code} ${last}`
     const found = known.get(key)
     if (found) return found
-    const spots = decode(code)
     let path: Path | null = null
     CROSS_MOVES.forEach((move, m) => {
-      const reached = encode(spots.map((spot) => go[m]![spot]!))
-      if (distance[reached]! >= distance[code]!) return
+      const reached = spots.map((spot) => go[m]![spot]!)
+      if (distance[encode(reached)]! >= distance[code]!) return
       const now = axis(move) || last
       const rest = best(reached, now)
       const switches = rest.switches + (last && now !== last ? 1 : 0)
