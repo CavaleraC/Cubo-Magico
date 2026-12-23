@@ -33,6 +33,26 @@ describe('passos do guia', () => {
     const back = applyMoves(SOLVED, parseMoves("R' B2 U' B'"))
     expect(isSolved(applyMoves(back, steps))).toBe(true)
   })
+  it('com a câmera, a virada vem antes do giro que ela não veria', () => {
+    // Caso real: com o verde para a câmera, girar a face de baixo não muda nada na imagem.
+    const start = applyMoves(SOLVED, parseMoves("y2 U2 B2 D2"))
+    const solution = parseMoves('D2 F2 U2')
+    const seen = (sees: 'B' | null) => {
+      const steps = planSteps(solution, { start, avoid: 'F', sees })
+      expect(isSolved(applyMoves(start, steps))).toBe(true)
+      let hidden = 0
+      let held = start
+      for (const step of steps) {
+        const next = applyMoves(held, [step])
+        if (!isRotation(step) && next.slice(45) === held.slice(45)) hidden++
+        held = next
+      }
+      return { hidden, rotations: steps.filter(isRotation).length }
+    }
+    expect(seen(null).hidden).toBeGreaterThan(0)
+    expect(seen('B').hidden).toBe(0)
+    expect(seen('B').rotations).toBeLessThanOrEqual(seen(null).rotations + 1)
+  })
   it('conta só os giros no progresso', () => {
     const steps = parseMoves("R y U x' F")
     expect(steps.map((_, i) => progressAt(steps, i).turn)).toEqual([1, 2, 2, 3, 3])

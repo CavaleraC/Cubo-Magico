@@ -528,7 +528,7 @@ describe('detector do cubo na imagem', () => {
   it('o contorno não surge num quadro isolado, não pisca e some quando o cubo sai', () => {
     const lattice = (x: number) => ({ center: { x, y: 100 }, right: { x: 30, y: 0 }, down: { x: 0, y: 30 } })
     let seen: number | null = null
-    const finder = new SteadyFinder(() => (seen === null ? null : { lattice: lattice(seen), found: 9 }))
+    const finder = new SteadyFinder(() => (seen === null ? null : { lattice: lattice(seen), found: 9, sure: true }))
     const at = (x: number | null, now: number) => { seen = x; return finder.update({ data: new Uint8Array(0), width: 0, height: 0 }, now) }
     expect(at(100, 0).outline).toBeNull()
     expect(at(null, 60).outline).toBeNull()
@@ -538,6 +538,49 @@ describe('detector do cubo na imagem', () => {
     expect(at(400, 260).outline!.center.x).toBeLessThan(110)
     expect(at(401, 320).outline!.center.x).toBeGreaterThan(390)
     expect(at(null, 900).outline).toBeNull()
+  })
+  /** Um objeto pequeno e parecido com um cubo, parado na estante. */
+  const shelf = (behind: (x: number, y: number) => Rgb) => (x: number, y: number): Rgb => {
+    const [u, v] = [(x - 480) / 11, (y - 8) / 11]
+    if (u < 0 || v < 0 || u >= 3 || v >= 3) return behind(x, y)
+    return Math.min(u % 1, v % 1) < 0.12 ? [15, 15, 15] : v < 1 ? PAINT.B.map(gamma) as unknown as Rgb : [225, 222, 220]
+  }
+  it('larga um objeto parecido assim que o cubo entra em cena, e o acha de novo depois que ele sai', () => {
+    const random = seededRandom(40)
+    const base = { angle: 0, gap: 0.05, seam: [110, 80, 40] as Rgb, background: shelf(person), noise: 2 }
+    const finder = new SteadyFinder()
+    let now = 0
+    const watch = (cube: { x: number; y: number; cell: number } | null, frames: number) => {
+      const near: number[] = []
+      for (let i = 0; i < frames; i++) {
+        const at = cube ? { ...cube, x: cube.x + random() * 4, y: cube.y + random() * 4 } : { x: -999, y: 0, cell: 20 }
+        const { detection } = finder.update(shoot(photo('RRRUDDUDD'), { ...base, ...at }, random), (now += 70))
+        if (detection) near.push(cube ? Math.hypot(detection.lattice.center.x - at.x, detection.lattice.center.y - at.y) : 0)
+      }
+      return near
+    }
+    // Sozinho, o objeto engana o detector: é o caso que prendia a leitura.
+    expect(watch(null, 12).length).toBeGreaterThan(6)
+    for (const cube of [{ x: 290, y: 180, cell: 58 }, { x: 330, y: 200, cell: 40 }]) {
+      watch(cube, 9)
+      const found = watch(cube, 6)
+      expect(found).toHaveLength(6)
+      for (const d of found) expect(d).toBeLessThan(6)
+      watch(null, 20)
+    }
+  })
+  it('uma imagem duvidosa não segura o contorno para sempre', () => {
+    const lattice = { center: { x: 100, y: 100 }, right: { x: 30, y: 0 }, down: { x: 0, y: 30 } }
+    let sure = true
+    // Longe de onde o cubo estava, a mesma imagem não convence.
+    const finder = new SteadyFinder((_, last) => (sure || last ? { lattice, found: 9, sure } : null))
+    const at = (now: number) => finder.update({ data: new Uint8Array(0), width: 0, height: 0 }, now).detection
+    for (let now = 0; now < 1000; now += 70) at(now)
+    sure = false
+    expect(at(1050)).not.toBeNull()
+    let last = 0
+    for (let now = 1120; now < 12000; now += 70) if (at(now)) last = now
+    expect(last).toBeLessThan(6000)
   })
 })
 

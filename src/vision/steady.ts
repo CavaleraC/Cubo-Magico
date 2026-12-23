@@ -3,6 +3,13 @@ import type { Pixels } from './sample'
 
 /** Por quanto tempo a última posição ajuda a achar o cubo de novo. */
 const MEMORY = 2500
+/**
+ * Perto da última posição, uma imagem pior basta. Mas só por este tempo desde a
+ * última vez em que ela convenceu sozinha: senão, uma roupa seguraria o contorno para sempre.
+ */
+const UNSURE = 4000
+/** De quanto em quanto tempo a imagem toda é conferida, mesmo com um cubo à vista. */
+const LOOK_AROUND = 400
 /** O contorno resiste a falhas mais curtas do que isto. */
 const HOLD = 400
 /** Duas detecções seguidas precisam chegar dentro deste tempo. */
@@ -18,6 +25,8 @@ export interface Sighting {
 /** Dá continuidade às detecções: um quadro isolado não faz o contorno surgir, sumir nem pular. */
 export class SteadyFinder {
   private shown: { lattice: Lattice; at: number } | null = null
+  private sureAt = -Infinity
+  private lookedAround = -Infinity
   private candidate: { lattice: Lattice; at: number } | null = null
 
   constructor(private readonly detect: typeof detectFace = detectFace) {}
@@ -25,11 +34,17 @@ export class SteadyFinder {
   reset() {
     this.shown = null
     this.candidate = null
+    this.sureAt = this.lookedAround = -Infinity
   }
 
   update(pixels: Pixels, now: number): Sighting {
     const { shown, candidate } = this
-    const detection = this.detect(pixels, shown && now - shown.at < MEMORY ? shown.lattice : null)
+    const last = shown && now - shown.at < MEMORY && now - this.sureAt < UNSURE ? shown.lattice : null
+    // Um cubo visto em outro lugar precisa aparecer de novo no quadro seguinte.
+    const wide = (candidate !== null && now - candidate.at < CONFIRM_WITHIN) || now - this.lookedAround >= LOOK_AROUND
+    if (wide) this.lookedAround = now
+    const detection = this.detect(pixels, last, wide)
+    if (detection?.sure) this.sureAt = now
     const visible = shown !== null && now - shown.at < HOLD
     const outline = visible ? shown.lattice : null
     if (!detection) return { detection: null, outline }

@@ -369,6 +369,8 @@ export class GuideScreen implements FrameClient {
       const text = describeMove(next)
       return [`A câmera não vê este giro. Faça-o e emende o próximo${next.formula ? `, ${formatMove(next)}` : ''}: ${text[0]!.toLowerCase()}${text.slice(1)}.`, 'alert']
     }
+    if (face && next && this.watching !== null && face === cameraCenter(applyMoves(this.situation.state, steps.slice(index, index + 2)), this.watching))
+      return [`A câmera não vê este giro. Faça-o e já vire o cubo: mostre o centro ${names[face]}.`, 'alert']
     if (face) return [`Faça o giro primeiro: daqui a câmera não o vê. Depois dele, mostre o centro ${names[face]} ou toque em Avançar.`, 'alert']
     return [isRotation(current) ? 'Siga a seta no vídeo. Avanço sozinho quando você virar.' : 'Gire e segure parado um instante, sem cobrir a face virada para a câmera.', 'busy']
   }

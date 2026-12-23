@@ -110,12 +110,20 @@ const confusable = (a: string, seenAt: View, b: string, otherAt: View) => {
   return image(a, seenAt) === image(b, otherAt)
 }
 
+/**
+ * Esta face de `target` passaria por uma de `other` com o cubo segurado de outro
+ * jeito? É o caso da própria face girada, que só muda de inclinação, e, em luz
+ * quente, do vermelho no lugar do laranja.
+ */
+const mistakable = (target: string, other: string, face: Face) =>
+  [face, TWIN[face]].some((f) => f && ([0, 1, 2, 3] as Turn[]).some((turn) => confusable(target, { face, turn: 0 }, other, { face: f, turn })))
+
 /** Face, das mais fáceis de mostrar às mais distantes, que melhor separa `target` dos outros. */
 function tellingFace(target: string, others: readonly string[], from: Holding, except: Face | null = null): Face {
   const current = faceOfIndex(from[22]!)
   const score = (face: Face) => {
     const reach = face === current ? 0 : rotationTo(from, face)!.turns === 2 ? 0.2 : 0.1
-    return others.filter((o) => looksAlike(target, o, face)).length + reach + (face === except ? 100 : except && face === TWIN[except] ? 50 : 0)
+    return others.reduce((sum, o) => sum + (looksAlike(target, o, face) ? 1 : mistakable(target, o, face) ? 0.5 : 0), 0) + reach + (face === except ? 100 : except && face === TWIN[except] ? 50 : 0)
   }
   return FACES.reduce((best, f) => (score(f) < score(best) ? f : best))
 }
@@ -158,6 +166,12 @@ export function faceToShow(situation: Situation): Face | null {
   const image = lettersAt(done.state, seen).join('')
   const still = target !== null && image === lettersAt(all[0]!.state, frontOf(now)).join('')
   if (!still && !others.some((o) => looksAlike(done.state, o, seen.face))) return null
+  // Se a virada que vem depois já mostra o giro, basta seguir em frente.
+  const { after } = cameraHoldings(situation)
+  if (after && isRotation(situation.steps[1]!)) {
+    const next = frontOf(after).face
+    if (next !== seen.face && next !== TWIN[seen.face] && !others.some((o) => mistakable(done.state, o, next))) return next
+  }
   const face = tellingFace(done.state, others, target ?? now, still ? seen.face : null)
   return face === seen.face ? null : face
 }

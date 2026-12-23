@@ -14,6 +14,8 @@ export interface Detection {
   readonly lattice: Lattice
   /** Quantas das 9 peças têm cor de adesivo. */
   readonly found: number
+  /** A imagem basta para dizer que é um cubo, mesmo sem saber que ele estava ali. */
+  readonly sure: boolean
 }
 
 /** Mancha de cor uniforme, com tamanho equivalente ao de um quadrado. */
@@ -32,6 +34,8 @@ const NOISE_DRIFT = 2
 const SEAMS_PER_DRIFT = 0.15
 /** Quantas grades passam para o ajuste fino. */
 const FINALISTS = 6
+/** Quanto vale, na escolha entre duas grades, a face estar perto da câmera. */
+const NEAR = 0.5
 const MAX_TILT = Math.tan((32 * Math.PI) / 180)
 
 function edgeMap({ data, width, height }: Pixels): Uint8Array {
@@ -325,16 +329,17 @@ function convincing({ cells, glared, drift, outline, weakest, seams, families }:
 /**
  * Procura uma face do cubo em qualquer lugar da imagem. Quadrados e manchas de
  * cor sugerem grades; vence a que a imagem melhor confirma, casa por casa.
- * `last` é onde o cubo estava há pouco.
+ * `last` é onde o cubo estava há pouco. Com `wide`, procura na imagem toda mesmo
+ * que haja um cubo ali: pode ser um objeto parecido, e o cubo de verdade estar em outro lugar.
  */
-export function detectFace(pixels: Pixels, last: Lattice | null = null): Detection | null {
+export function detectFace(pixels: Pixels, last: Lattice | null = null, wide = false): Detection | null {
   const { width, height } = pixels
   const families = familyMap(pixels)
   const measure = (lattice: Lattice) => weigh(pixels, families, lattice)
   // Acompanhar o cubo já encontrado é bem mais barato do que procurar de novo.
-  if (last && inside(last, width, height)) {
+  if (last && !wide && inside(last, width, height)) {
     const { lattice, evidence } = settle(last, measure(last), measure)
-    if (convincing(evidence, false) && inside(lattice, width, height)) return { lattice, found: evidence.cells }
+    if (convincing(evidence, false) && inside(lattice, width, height)) return { lattice, found: evidence.cells, sure: true }
   }
   const candidates: { lattice: Lattice; evidence: Evidence }[] = []
   const consider = (lattice: Lattice) => {
@@ -357,10 +362,11 @@ export function detectFace(pixels: Pixels, last: Lattice | null = null): Detecti
   for (const finalist of finalists) {
     const { lattice, evidence } = settle(finalist.lattice, finalist.evidence, measure)
     const known = last !== null && continues(lattice, last, 3)
-    const score = evidence.total + (known ? 0.15 : 0)
+    // O cubo na mão ocupa mais espaço na imagem do que objetos do fundo.
+    const score = evidence.total + (known ? 0.15 : 0) + NEAR * Math.min(1, pitchOf(lattice) / (height * 0.1))
     if ((!best || score > best.score) && inside(lattice, width, height) && convincing(evidence, known)) best = { lattice, evidence, score }
   }
-  return best && { lattice: best.lattice, found: best.evidence.cells }
+  return best && { lattice: best.lattice, found: best.evidence.cells, sure: convincing(best.evidence, false) }
 }
 
 /** Recorta a face, desfazendo posição, tamanho e inclinação. */

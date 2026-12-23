@@ -9,10 +9,11 @@ import { recover, rotationsBetween, type Verdict } from './tracker'
 /**
  * Passos para `turns` (escritos pela cor do centro) a partir de `state`. A
  * webcam vê o lado oposto ao da pessoa: um giro da face da frente não muda nada
- * do que ela enxerga, então é trocado por uma virada do cubo.
+ * do que ela enxerga, então é trocado por uma virada do cubo. Outros giros também
+ * podem não mudar nada na face à vista; se uma virada próxima resolver, ela vem antes.
  */
 export const plan = (state: string, turns: readonly GuidedMove[], cameraFacesUser: boolean | null) =>
-  planSteps(turns, { start: state, avoid: cameraFacesUser ? 'F' : null })
+  planSteps(turns, { start: state, avoid: cameraFacesUser ? 'F' : null, sees: cameraFacesUser === null ? null : cameraFacesUser ? 'B' : 'F' })
 
 /** Cor do centro que a câmera vê num cubo segurado assim. */
 export const cameraCenter = (state: string, cameraFacesUser: boolean) =>

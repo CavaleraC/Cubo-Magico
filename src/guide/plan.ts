@@ -1,5 +1,5 @@
 import { FACES, centerIndex, type Face } from '../cube/geometry'
-import { applyMove, isInner, isRotation, movesCenters, parseMoves, splitInner, type Move, type MoveBase } from '../cube/moves'
+import { applyMove, applyMoves, isInner, isRotation, movesCenters, parseMoves, splitInner, type Move, type MoveBase, type Turns } from '../cube/moves'
 import { SOLVED } from '../cube/state'
 import type { GuidedMove } from './lesson'
 
@@ -84,7 +84,38 @@ export interface PlanOptions {
   readonly start?: string
   /** Face a evitar além da de trás: a que a câmera não consegue conferir. */
   readonly avoid?: Face | null
+  /** Face que a câmera vê. Um giro que não muda nada nela custa mais. */
+  readonly sees?: Face | null
 }
+
+/** Mais que uma virada, para ela vir antes do giro quando isso o deixa à vista. */
+const UNSEEN = 4
+
+/**
+ * Para cada giro, as faces (pela cor do centro) em que ele aparece: a imagem
+ * muda, e de um jeito que não se confunde com o mesmo giro para o outro lado.
+ */
+function telltales(solution: readonly GuidedMove[], start: string): readonly ReadonlySet<Face>[] {
+  let cube = start
+  return solution.map((move) => {
+    if (movesCenters(move)) {
+      const { grip } = move
+      if (grip) cube = applyMoves(cube, regrip(poseOf(centersOf(cube)), grip.up, grip.front)[0]!.steps)
+      cube = applyMove(cube, move)
+      return new Set<Face>()
+    }
+    const base = poseOf(cube).place[move.base as Face]
+    const [now, ...turned] = [0, 1, 2, 3].map((turns) => (turns ? applyMove(cube, { base, turns: turns as Turns }) : cube))
+    const done = turned[move.turns - 1]!
+    const face = (state: string, f: Face) => state.slice(centerIndex(f) - 4, centerIndex(f) + 5)
+    const seen = new Set(FACES.filter((f) => [now!, ...turned].every((other) => other === done || face(other, f) !== face(done, f)))
+      .map((f) => cube[centerIndex(f)] as Face))
+    cube = done
+    return seen
+  })
+}
+/** Para virar o cubo só importam os centros. */
+const centersOf = (state: string) => [...state].map((color, i) => (i % 9 === 4 ? color : '.')).join('')
 
 /**
  * Transforma a solução em passos fáceis de seguir: troca os giros da face de
@@ -94,10 +125,9 @@ export interface PlanOptions {
  * mantém as fórmulas inteiras, mesmo com giros que a câmera não vê. Os que levam
  * os centros já vêm com a letra da mão, e o `grip` deles diz a posição.
  */
-export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avoid = null }: PlanOptions = {}): GuidedMove[] {
-  // Para virar o cubo só importam os centros.
-  const centers = [...start].map((color, i) => (i % 9 === 4 ? color : '.')).join('')
-  let routes: Route[] = [{ cost: 0, steps: [], pose: poseOf(centers) }]
+export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avoid = null, sees = null }: PlanOptions = {}): GuidedMove[] {
+  const seen = sees && telltales(solution, start)
+  let routes: Route[] = [{ cost: 0, steps: [], pose: poseOf(centersOf(start)) }]
   for (const [done, move] of solution.entries()) {
     // Entre planos iguais, vira o cubo o mais tarde possível: o giro que já dá para fazer vem antes.
     const haste = (solution.length - done) * 1e-4
@@ -108,6 +138,7 @@ export function planSteps(solution: readonly GuidedMove[], { start = SOLVED, avo
       const base = carries ? move.base : route.pose.place[move.base as Face]
       // Dentro de uma fórmula a posição já está decidida, e a de trás vale como qualquer outra.
       const cost = route.cost + (move.formula ? 1 : base === avoid ? TURN_COST.B : TURN_COST[base as Face])
+        + (seen && !move.formula && !seen[done]!.has(route.pose.state[centerIndex(sees)] as Face) ? UNSEEN : 0)
       const pose = carries ? poseOf(applyMove(route.pose.state, move)) : route.pose
       const known = best.get(pose.state)
       if (!known || cost < known.cost)
