@@ -9,7 +9,7 @@ import { LiveReader } from '../src/scan/reader'
 import { ScanSession } from '../src/scan/session'
 import { assign, classify, byFace, guess, isSkin, nameColors, type ByFace } from '../src/vision/classify'
 import { rgbToLab, type Rgb } from '../src/vision/color'
-import { detectFace, rectify } from '../src/vision/detect'
+import { detectFace, detectFast, rectify } from '../src/vision/detect'
 import { SteadyFinder } from '../src/vision/steady'
 import { makeSample, readFace, type Pixels } from '../src/vision/sample'
 
@@ -355,6 +355,76 @@ describe('luz quente, com vermelho e laranja parecidos', () => {
   })
 })
 
+describe('celular contra a luz de uma janela', () => {
+  /** Medido em capturas de um celular: o laranja daqui tem o tom do vermelho da webcam. */
+  const PHONE: Record<Face, Rgb> = {
+    U: [150, 142, 172], R: [116, 9, 23], F: [16, 92, 48], D: [138, 125, 8], L: [158, 33, 11], B: [18, 52, 118],
+  }
+  const linear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
+  /** O reflexo da janela é azulado e cobre alguns adesivos mais que outros. */
+  const shot = (letters: readonly string[], random: Random) => {
+    const light = 0.8 + random() * 0.6
+    return letters.map((c) => {
+      const veil = random() ** 3
+      return makeSample(PHONE[c as Face].map((v, k) =>
+        gamma(linear(v) * light + [0.03, 0.022, 0.06][k]! * veil) + (random() - 0.5) * 5).map((v) => Math.max(0, v)) as unknown as Rgb)
+    })
+  }
+  const ORANGE_FACE: readonly Rgb[] = [
+    [140, 122, 10], [172, 38, 36], [133, 124, 156], [160, 32, 12], [164, 38, 18], [160, 30, 30], [120, 125, 8], [132, 130, 9], [16, 48, 107],
+  ]
+  const RED_FACE: readonly Rgb[] = [
+    [158, 34, 14], [125, 10, 33], [120, 18, 45], [152, 29, 9], [117, 8, 24], [116, 18, 42], [144, 25, 0], [114, 8, 21], [116, 12, 20],
+  ]
+  it('a face laranja, lida sozinha, fica em aberto; a vermelha ao lado do laranja desfaz a dúvida', () => {
+    for (const order of [[ORANGE_FACE, RED_FACE], [RED_FACE, ORANGE_FACE]]) {
+      const session = new ScanSession()
+      session.observe(order[0]!.map((rgb) => makeSample(rgb)))
+      expect(session.warmUndecided).toBe(order[0] === ORANGE_FACE)
+      session.observe(order[1]!.map((rgb) => makeSample(rgb)))
+      expect(session.warmUndecided).toBe(false)
+      expect(session.count).toBe(2)
+      expect([...session.state.slice(9, 18)].sort().join('')).toBe('LLLRRRRRR')
+      expect([...session.state.slice(36, 45)].sort().join('')).toBe('BDDDLLLLU')
+    }
+  })
+  it('laranja com e sem reflexo não passa por duas cores', () => {
+    const session = new ScanSession()
+    session.observe(([[16, 92, 48], [138, 125, 8], [138, 125, 8], [138, 125, 8], [158, 33, 11], [153, 49, 35], [158, 33, 11], [153, 49, 35], [153, 49, 35]] as const)
+      .map((rgb) => makeSample(rgb)))
+    expect(session.warmUndecided).toBe(true)
+  })
+  it.each([['embaralhados', false], ['resolvidos ou quase', true]])('lê cubos %s, em qualquer ordem', (_, easy) => {
+    const random = seededRandom(91)
+    const total = { certo: 0, faltou: 0, errado: 0 }
+    for (let run = 0; run < 200; run++) {
+      const cube = easy ? applyMoves(SOLVED, randomMoves(run % 6, random)) : randomState(random)
+      const session = new ScanSession()
+      for (const f of shuffle([...FACES, ...FACES], random)) session.observe(shot(SEEN_CELLS[f][0]!.map((s) => cube[s]!), random))
+      if (!session.complete) total.faltou++
+      else if (session.state === cube || session.pending) total.certo++
+      else total.errado++
+    }
+    expect(total.certo, JSON.stringify(total)).toBeGreaterThanOrEqual(196)
+  })
+  it('sabe as cores ainda no meio da leitura, ou avisa que está em dúvida', () => {
+    const random = seededRandom(92)
+    let wrong = 0
+    let seen = 0
+    for (let run = 0; run < 200; run++) {
+      const cube = randomState(random)
+      const session = new ScanSession()
+      for (const f of shuffle(FACES, random).slice(0, 4)) {
+        session.observe(shot(SEEN_CELLS[f][0]!.map((s) => cube[s]!), random))
+        if (f !== 'R' && f !== 'L') continue
+        seen++
+        if (!session.warmUndecided && session.missing.includes(f)) wrong++
+      }
+    }
+    expect(wrong / seen, `${wrong} de ${seen}`).toBeLessThan(0.03)
+  })
+})
+
 describe('leitor ao vivo', () => {
   const reading = (letters: string) => ({ samples: photo(letters).map((rgb) => makeSample(rgb)) })
   it('confirma uma face depois de alguns quadros iguais', () => {
@@ -430,6 +500,26 @@ describe('detector do cubo na imagem', () => {
     const plank = Math.floor(y / 45)
     return y % 45 < 3 ? [90, 75, 60] : [190 + (plank % 2) * 8, 170, 145]
   }
+  it('acha uma face vermelha e laranja com o reflexo azulado de uma janela', () => {
+    const random = seededRandom(42)
+    let found = 0
+    for (let i = 0; i < 20; i++) {
+      const cell = between(random, 30, 58)
+      const [x, y] = [between(random, 230, 410), 180]
+      const shot: Shot = { x, y, cell, angle: between(random, -0.1, 0.1), gap: 0.03, seam: [90, 45, 20], background: room, noise: 2 }
+      const colors = [...'LRRLRRLRR'].map((c) => (c === 'L' ? [158, 33, 11] : [116, 9, 23]) as unknown as Rgb)
+      const pixels = shoot(colors, shot, random)
+      // O reflexo cresce para a direita, até a cor medida na captura em que o cubo não era achado.
+      for (let p = 0; p < W * H; p++) {
+        const [dx, dy] = [(p % W) - x, Math.floor(p / W) - y]
+        const veil = Math.min(1, Math.max(0, (dx / cell - 0.4) * 0.9 - dy / cell * 0.25))
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < cell * 1.6) [14, 41, 63].forEach((v, k) => { pixels.data[p * 4 + k]! += v * veil })
+      }
+      const lattice = detectFast(pixels, null, true)?.lattice
+      if (lattice && Math.hypot(lattice.center.x - x, lattice.center.y - y) < cell * 0.2) found++
+    }
+    expect(found).toBeGreaterThanOrEqual(19)
+  })
   const run = (random: Random, options: Partial<Shot>, letters?: string) => {
     const face = letters ?? Array.from({ length: 9 }, () => FACES[Math.floor(random() * 6)]!).join('')
     const cell = options.cell ?? between(random, 14, 60)
@@ -479,6 +569,14 @@ describe('detector do cubo na imagem', () => {
     expect(detectFace(pixels)).toBeNull()
     const center = detectFace(pixels, last)!.lattice.center
     expect(Math.hypot(center.x - 300, center.y - 180)).toBeLessThan(3)
+  })
+  it('num cubo reto, o contorno sai reto', () => {
+    const random = seededRandom(41)
+    for (const cell of [30, 45, 58]) {
+      const shot: Shot = { x: 320, y: 180, cell, angle: 0, gap: 0.04, seam: [107, 58, 28], background: room, noise: 2 }
+      const { right, down } = detectFast(shoot(photo('DLULLLDDB'), shot, random), null, true)!.lattice
+      for (const v of [right.y, down.x]) expect(Math.abs(v) / cell).toBeLessThan(0.07)
+    }
   })
   it('não inventa um cubo onde não há', () => {
     const random = seededRandom(34)

@@ -14,19 +14,42 @@ export const TYPICAL: ByFace<Lab> = {
   D: rgbToLab([225, 208, 80]), L: rgbToLab([250, 112, 35]), B: rgbToLab([20, 70, 160]),
 }
 
-/** Matiz em graus: na câmera, vermelho fica perto de 40 e laranja, de 52. */
+/** Matiz em graus. */
 const hueOf = ([, a, b]: Lab) => (Math.atan2(b, a) * 180) / Math.PI
 /** Pureza da cor, que quase não muda com a luz. Adesivos ficam perto de 1; pele e madeira, abaixo de 0,6. */
 const purity = ([l, a, b]: Lab) => Math.hypot(a, b) / (l + 16)
 const MIN_PURITY = 0.65
 const MIN_CHROMA = 40
+const MIN_DARK_CHROMA = 22
+const MIN_DARK_PURITY = 0.75
+/** Até este tom a luz fria de uma janela leva o vermelho. */
+const MAGENTA = -20
+/** Abaixo deste tom só pode ser vermelho ou laranja sob reflexo, mesmo que pareça outra cor. */
+const SURELY_WARM = 30
 
-/** Faixas em que o vermelho e o laranja podem aparecer, conforme a luz. */
-const RED_HUES = [18, 48] as const
-const ORANGE_HUES = [44, 72] as const
-const MIN_SEPARATION = 7
+/** Pureza de um adesivo sem reflexo, e quantos graus o reflexo tira do tom a cada unidade perdida. */
+const CLEAN = 1.3
+const REFLECTION_SHIFT = 50
+/**
+ * O tom entre vermelho e laranja, em graus. Um reflexo leva o laranja na direção
+ * do vermelho, mas também apaga a cor: a pureza perdida diz quanto descontar.
+ */
+const warmTone = (lab: Lab) => hueOf(lab) + REFLECTION_SHIFT * Math.max(0, CLEAN - purity(lab))
+
+/**
+ * Cada câmera vê as duas cores num lugar: numa webcam medida, o vermelho fica em
+ * 43 e o laranja em 70; num celular medido, em 30 e 41. O laranja de uma é o
+ * vermelho da outra, então só a diferença entre os dois grupos é confiável.
+ */
+const RED_BELOW = 54
+const ORANGE_ABOVE = 37
+const MIN_SEPARATION = 9
+/** Sem descontar o reflexo, o laranja também precisa passar do vermelho: senão, é uma cor só, com e sem reflexo. */
+const MIN_HUE_GAP = 3
 /** Limites do tom que divide as duas cores. */
-const DIVIDER = [40, 54] as const
+const DIVIDER = [34, 60] as const
+/** Fora desta faixa, um tom só já basta para saber qual é a cor, em qualquer câmera. */
+const EITHER = [35, 54] as const
 
 /**
  * Ajusta o vermelho e o laranja típicos ao que já foi visto. A luz desloca os
@@ -35,9 +58,9 @@ const DIVIDER = [40, 54] as const
  */
 export function calibrate(labs: readonly Lab[]): ByFace<Lab> {
   const warm = labs
-    .filter((lab) => isWarm(lab) && purity(lab) > MIN_PURITY && hueOf(lab) > RED_HUES[0] && hueOf(lab) < ORANGE_HUES[1])
-    .sort((p, q) => hueOf(p) - hueOf(q))
-  const mean = (group: readonly Lab[]) => group.reduce((sum, lab) => sum + hueOf(lab), 0) / group.length
+    .filter((lab) => isWarm(lab) && purity(lab) > MIN_PURITY && hueOf(lab) < 72)
+    .sort((p, q) => warmTone(p) - warmTone(q))
+  const mean = (group: readonly Lab[]) => group.reduce((sum, lab) => sum + warmTone(lab), 0) / group.length
   // A divisão que deixa os dois grupos mais separados, sem dar peso a um adesivo isolado.
   let split = 0
   let best = 0
@@ -46,21 +69,38 @@ export function calibrate(labs: readonly Lab[]): ByFace<Lab> {
     if (score > best) { best = score; split = k }
   }
   if (split === 0) return TYPICAL
-  const middle = (group: readonly Lab[]) => [0, 1, 2].map((k) => median(group.map((lab) => lab[k]!))) as unknown as Lab
+  // Um adesivo de verdade, o de tom mediano: misturar canais de luzes diferentes daria um tom que ninguém tem.
+  const middle = (group: readonly Lab[]) => group[group.length >> 1]!
   const [red, orange] = [middle(warm.slice(0, split)), middle(warm.slice(split))]
-  const plausible = hueOf(red) < RED_HUES[1] && hueOf(orange) > ORANGE_HUES[0] && hueOf(orange) - hueOf(red) > MIN_SEPARATION
+  const plausible = warmTone(red) < RED_BELOW && warmTone(orange) > ORANGE_ABOVE && warmTone(orange) - warmTone(red) > MIN_SEPARATION &&
+    median(warm.slice(split).map(hueOf)) - median(warm.slice(0, split).map(hueOf)) > MIN_HUE_GAP
   return plausible ? { ...TYPICAL, R: red, L: orange } : TYPICAL
 }
+
+/**
+ * Só uma das duas cores foi vista, num tom que pode ser o vermelho de uma câmera
+ * ou o laranja de outra? `palette` é o que `calibrate` devolveu.
+ */
+export const isAmbiguous = (lab: Lab, palette: ByFace<Lab>) =>
+  palette.R === TYPICAL.R && isWarm(lab) && warmTone(lab) > EITHER[0] && warmTone(lab) < EITHER[1]
 
 /** Um dedo, a mão ou o fundo no lugar do adesivo: tom quente, mas sem cor pura. */
 export const isSkin = (lab: Lab) => hueOf(lab) > 15 && hueOf(lab) < 80 && purity(lab) > 0.25 && purity(lab) < MIN_PURITY
 
 /** Vermelho ou laranja, em qualquer luz: as duas cores que se confundem. */
-export const isWarm = (lab: Lab) => Math.hypot(lab[1], lab[2]) > MIN_CHROMA && hueOf(lab) > 10 && hueOf(lab) < 80
+export const isWarm = (lab: Lab) => {
+  const chroma = Math.hypot(lab[1], lab[2])
+  // Contra a luz, os adesivos ficam escuros: a cor ainda é pura, mas o croma cai.
+  const colored = chroma > MIN_CHROMA || (chroma > MIN_DARK_CHROMA && purity(lab) > MIN_DARK_PURITY)
+  return colored && hueOf(lab) > MAGENTA && hueOf(lab) < 80
+}
 
 /** Distância de tom, já descontada a diferença de iluminação. */
 export const hueDistance = (sample: Lab, reference: Lab) =>
   colorDistance(scaleLight(sample, lightFactor([[sample, reference]])), reference)
+
+/** Distância entre dois adesivos quentes, sem contar luz nem reflexo. */
+export const toneDistance = (p: Lab, q: Lab) => Math.abs(warmTone(p) - warmTone(q))
 
 /** Atribuição de custo mínimo (algoritmo húngaro). Devolve a coluna de cada linha. */
 export function assign(cost: readonly (readonly number[])[]): number[] {
@@ -115,6 +155,26 @@ export interface Classification {
 
 export const LOW_CONFIDENCE = 0.4
 
+const WARM_PAIR: Partial<ByFace<Face>> = { R: 'L', L: 'R' }
+
+/**
+ * Reparte vermelhos e laranjas só pelo tom, em vez da cor inteira: a sombra e o
+ * reflexo mudam a cor mais do que a diferença entre os dois. Altera `letters` e
+ * devolve o tom que os divide, ou nulo se os centros não confirmam essa ordem.
+ */
+function splitWarm(labs: readonly Lab[], letters: Face[]): { at: number; reach: number } | null {
+  const free = letters.flatMap((l, i) => ((l === 'R' || l === 'L') && i % 9 !== 4 ? [i] : []))
+  if (!free.every((i) => isWarm(labs[i]!))) return null
+  const tone = (i: number) => warmTone(labs[i]!)
+  free.sort((a, b) => tone(a) - tone(b))
+  const half = free.length / 2
+  const [red, orange] = [median(free.slice(0, half).map(tone)), median(free.slice(half).map(tone))]
+  const at = (tone(free[half - 1]!) + tone(free[half]!)) / 2
+  if (orange - red < MIN_SEPARATION || tone(centerIndex('R')) >= at || tone(centerIndex('L')) <= at) return null
+  free.forEach((i, k) => { letters[i] = k < half ? 'R' : 'L' })
+  return { at, reach: (orange - red) / 2 }
+}
+
 /**
  * Separa os 54 adesivos em seis grupos de nove. Parte das cores dos centros e
  * alterna três passos até estabilizar: distribuir os adesivos com o menor custo
@@ -150,11 +210,21 @@ export function classify(labs: readonly Lab[]): Classification {
     })
   }
 
+  const divider = splitWarm(labs, letters)
+  if (divider !== null) references = byFace((f) => {
+    if (f !== 'R' && f !== 'L') return references[f]
+    const members = letters.flatMap((l, i) => (l === f ? [lit(i)] : []))
+    return [0, 1, 2].map((k) => median(members.map((m) => m[k]!))) as unknown as Lab
+  })
+
   const distances = labs.map((_, i) => byFace((f) => colorDistance(lit(i), references[f])))
   const confidence = distances.map((d, i) => {
     const own = d[letters[i]!]
-    const other = Math.min(...FACES.filter((f) => f !== letters[i]).map((f) => d[f]))
-    return Math.max(0, (other - own) / (other + 1e-6))
+    const rival = WARM_PAIR[letters[i]!]
+    // Entre vermelho e laranja quem decidiu foi o tom: a dúvida também se mede por ele.
+    const byTone = divider !== null && rival ? Math.min(1, Math.abs(warmTone(labs[i]!) - divider.at) / divider.reach) : null
+    const other = Math.min(...FACES.filter((f) => f !== letters[i] && (byTone === null || f !== rival)).map((f) => d[f]))
+    return Math.min(byTone ?? 1, Math.max(0, (other - own) / (other + 1e-6)))
   })
   return { state: letters.join(''), confidence, distances, references, light }
 }
@@ -163,10 +233,10 @@ export function classify(labs: readonly Lab[]): Classification {
 export function guess(sample: Lab, palette: ByFace<Lab>): Face {
   const distance = (f: Face) => hueDistance(sample, palette[f])
   const nearest = FACES.reduce((best, f) => (distance(f) < distance(best) ? f : best))
-  if (nearest !== 'R' && nearest !== 'L') return nearest
+  if (nearest !== 'R' && nearest !== 'L' && !(isWarm(sample) && hueOf(sample) < SURELY_WARM)) return nearest
   // Entre vermelho e laranja só o tom conta: o brilho muda com a luz e confunde os dois.
-  const divider = (hueOf(palette.R) + hueOf(palette.L)) / 2
-  return hueOf(sample) < Math.min(DIVIDER[1], Math.max(DIVIDER[0], divider)) ? 'R' : 'L'
+  const divider = (warmTone(palette.R) + warmTone(palette.L)) / 2
+  return warmTone(sample) < Math.min(DIVIDER[1], Math.max(DIVIDER[0], divider)) ? 'R' : 'L'
 }
 
 function arrangements<T>(items: readonly T[], length: number): T[][] {
@@ -181,7 +251,9 @@ const COLOR_ORDERS = Array.from({ length: 7 }, (_, n) => arrangements(FACES, n))
  * (U = branco, R = vermelho, F = verde, D = amarelo, L = laranja, B = azul).
  */
 export function nameColors(centers: readonly Lab[], expected: ByFace<Lab> = TYPICAL): Face[] {
-  const cost = centers.map((lab) => byFace((color) => hueDistance(lab, expected[color])))
+  const cost = centers.map((lab) => byFace((color) =>
+    // Ao quadrado, dois centros quentes ficam sempre na ordem do tom, mesmo que os dois estejam longe do esperado.
+    isWarm(lab) && WARM_PAIR[color] ? toneDistance(lab, expected[color]) ** 2 / 10 : hueDistance(lab, expected[color])))
   let best = COLOR_ORDERS[centers.length]![0]!
   let lowest = Infinity
   for (const order of COLOR_ORDERS[centers.length]!) {

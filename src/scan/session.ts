@@ -2,7 +2,7 @@ import { FACES, faceOfIndex, type Face } from '../cube/geometry'
 import type { Move } from '../cube/moves'
 import { UNKNOWN } from '../cube/state'
 import { DEFAULT_COLOR_NAMES } from '../cube/validate'
-import { byFace, calibrate, classify, guess, hueDistance, isWarm, nameColors, TYPICAL, type ByFace, type Classification } from '../vision/classify'
+import { byFace, calibrate, classify, guess, hueDistance, isAmbiguous, isWarm, nameColors, toneDistance, TYPICAL, type ByFace, type Classification } from '../vision/classify'
 import { median, type Lab } from '../vision/color'
 import type { Sample } from '../vision/sample'
 import {
@@ -13,6 +13,8 @@ import {
 const OTHER_CENTER = 25
 /** Mesmo centro, entre vermelho e laranja, quando o resto da face não decide. */
 const SAME_WARM = 11
+/** O mesmo, só pelo tom: num celular, vermelho e laranja ficam a 11 graus um do outro. */
+const SAME_TONE = 7
 /** Adesivos que podem destoar numa releitura, por um dedo ou reflexo. */
 const TOLERATED = 2
 /** Peso de um adesivo que destoa, comparado à diferença de tom dos centros. */
@@ -35,7 +37,7 @@ function mismatches(a: readonly Sample[], b: readonly Sample[]): number {
  * cubo pouco embaralhado, a vermelha e a laranja podem ter desenhos iguais.
  */
 const sameWarmFace = (a: readonly Sample[], b: readonly Sample[]) =>
-  hueDistance(centerOf(a), centerOf(b)) < SAME_WARM && mismatches(a, b) <= TOLERATED
+  hueDistance(centerOf(a), centerOf(b)) < SAME_WARM && toneDistance(centerOf(a), centerOf(b)) < SAME_TONE && mismatches(a, b) <= TOLERATED
 
 /** Luminosidade dos adesivos frios: muda com a exposição, e não com a troca de vermelho por laranja. */
 function coldLight(samples: readonly Sample[]): number {
@@ -112,6 +114,11 @@ export class ScanSession {
   get complete() {
     return this.views.length === 6
   }
+  /** Uma face de centro quente foi lida, mas ainda não dá para saber se ela é a vermelha ou a laranja. */
+  get warmUndecided() {
+    const warm = this.warmViews
+    return warm.length === 1 && isAmbiguous(centerOf(warm[0]!.samples), this.estimate())
+  }
   get missing(): Face[] {
     const { names } = this
     return FACES.filter((f) => !names.includes(f))
@@ -135,6 +142,9 @@ export class ScanSession {
     const answers = this.question?.face === face && this.armed
     if (answers) this.pinned.add(face)
     this.armed = this.question !== null && !answers
+    // Só com as duas cores à vista se sabe qual centro é vermelho e qual é laranja: a face anterior pode ter mudado de nome.
+    const previous = this.last && this.names[this.views.indexOf(this.last)]
+    if (previous && previous !== frontOf(this.holding).face) this.holding = holdingFor(previous, this.last!.turn)
     const before = this.last ? this.holding : null
     const rotation = before && rotationTo(before, face)
     this.holding = !before || answers ? holdingFor(face, 0) : rotation ? rotateHolding(before, rotation) : before
@@ -181,7 +191,7 @@ export class ScanSession {
       .map((view) => ({
         view,
         different: warm ? mismatches(view.samples, samples) : 0,
-        distance: hueDistance(center, centerOf(view.samples)),
+        distance: (warm ? toneDistance : hueDistance)(center, centerOf(view.samples)),
       }))
       .sort((a, b) => a.different - b.different || a.distance - b.distance)
     const nearest = ranked[0]

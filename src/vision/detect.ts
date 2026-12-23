@@ -32,8 +32,12 @@ const MAX_GLARED = 4
 /** Variação de tom, em graus, que o ruído da câmera explica. Cada grau além dela exige divisões mais nítidas. */
 const NOISE_DRIFT = 2
 const SEAMS_PER_DRIFT = 0.15
+/** Casas com cor de adesivo para uma grade merecer o ajuste fino. */
+const MIN_CELLS = 5
 /** Quantas grades passam para o ajuste fino. */
 const FINALISTS = 6
+/** Quantas delas, já perto do lugar, recebem o ajuste até o fim. */
+const REFINED = 3
 /** Quanto vale, na escolha entre duas grades, a face estar perto da câmera. */
 const NEAR = 0.5
 const MAX_TILT = Math.tan((32 * Math.PI) / 180)
@@ -290,20 +294,31 @@ const inside = (lattice: Lattice, width: number, height: number) =>
     return p.x >= 0 && p.y >= 0 && p.x < width && p.y < height
   })
 
+/**
+ * Mudanças em centro, coluna e linha (x e y de cada). As últimas giram, inclinam
+ * ou ampliam a face inteira: um lado por vez, a grade torta pioraria antes de melhorar.
+ */
+const NUDGES = [
+  [1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1],
+  [0, 0, 0, 1, -1, 0], [0, 0, 1, 0, 0, 1], [0, 0, 0, 1, 1, 0], [0, 0, 1, 0, 0, -1],
+].flatMap((n) => [n, n.map((v) => -v)]) as unknown as readonly (readonly [number, number, number, number, number, number])[]
+
 /** Desloca, gira e estica a grade aos poucos, enquanto a imagem a confirmar melhor. */
-function settle(lattice: Lattice, evidence: Evidence, measure: (lattice: Lattice) => Evidence) {
-  for (const size of [0.1, 0.05, 0.025]) {
+function settle(lattice: Lattice, evidence: Evidence, measure: (lattice: Lattice) => Evidence, sizes: readonly number[] = [0.1, 0.05, 0.025]) {
+  for (const size of sizes) {
     for (let round = 0; round < 4; round++) {
       const step = size * pitchOf(lattice)
       const before = evidence.total
-      for (const part of ['center', 'right', 'down'] as const)
-        for (const axis of ['x', 'y'] as const)
-          for (const sign of [1, -1]) {
-            const next = { ...lattice, [part]: { ...lattice[part], [axis]: lattice[part][axis] + sign * step } }
-            if (!plausible(next)) continue
-            const found = measure(next)
-            if (found.total > evidence.total) { lattice = next; evidence = found }
-          }
+      for (const [cx, cy, rx, ry, dx, dy] of NUDGES) {
+        const next: Lattice = {
+          center: { x: lattice.center.x + cx * step, y: lattice.center.y + cy * step },
+          right: { x: lattice.right.x + rx * step, y: lattice.right.y + ry * step },
+          down: { x: lattice.down.x + dx * step, y: lattice.down.y + dy * step },
+        }
+        if (!plausible(next)) continue
+        const found = measure(next)
+        if (found.total > evidence.total) { lattice = next; evidence = found }
+      }
       if (evidence.total <= before) break
     }
   }
@@ -334,8 +349,7 @@ function convincing({ cells, glared, drift, outline, weakest, seams, families }:
  */
 export function detectFace(pixels: Pixels, last: Lattice | null = null, wide = false): Detection | null {
   const { width, height } = pixels
-  const families = familyMap(pixels)
-  const measure = (lattice: Lattice) => weigh(pixels, families, lattice)
+  const measure = (lattice: Lattice) => weigh(pixels, lattice)
   // Acompanhar o cubo já encontrado é bem mais barato do que procurar de novo.
   if (last && !wide && inside(last, width, height)) {
     const { lattice, evidence } = settle(last, measure(last), measure)
@@ -344,11 +358,11 @@ export function detectFace(pixels: Pixels, last: Lattice | null = null, wide = f
   const candidates: { lattice: Lattice; evidence: Evidence }[] = []
   const consider = (lattice: Lattice) => {
     if (!inside(lattice, width, height)) return
-    const evidence = measure(lattice)
-    if (evidence.cells >= 5) candidates.push({ lattice, evidence })
+    const evidence = weigh(pixels, lattice, MIN_CELLS)
+    if (evidence.cells >= MIN_CELLS) candidates.push({ lattice, evidence })
   }
   if (last) consider(last)
-  fromPatches(families, width, height, consider)
+  fromPatches(familyMap(pixels), width, height, consider)
   fromPairs(pixels, consider)
 
   // Finalistas diferentes entre si: variações da mesma grade levam ao mesmo ajuste.
@@ -358,15 +372,64 @@ export function detectFace(pixels: Pixels, last: Lattice | null = null, wide = f
     if (finalists.length === FINALISTS) break
     if (!finalists.some((f) => continues(candidate.lattice, f.lattice, 0.3))) finalists.push(candidate)
   }
-  let best: { lattice: Lattice; evidence: Evidence; score: number } | null = null
-  for (const finalist of finalists) {
-    const { lattice, evidence } = settle(finalist.lattice, finalist.evidence, measure)
+  const rated = ({ lattice, evidence }: { lattice: Lattice; evidence: Evidence }) => {
     const known = last !== null && continues(lattice, last, 3)
     // O cubo na mão ocupa mais espaço na imagem do que objetos do fundo.
     const score = evidence.total + (known ? 0.15 : 0) + NEAR * Math.min(1, pitchOf(lattice) / (height * 0.1))
-    if ((!best || score > best.score) && inside(lattice, width, height) && convincing(evidence, known)) best = { lattice, evidence, score }
+    return { lattice, evidence, known, score }
+  }
+  // Primeiro um ajuste grosso em todas; o fino custa mais e só vale para as que têm chance.
+  const rough = finalists.map((f) => rated(settle(f.lattice, f.evidence, measure, [0.1])))
+  rough.sort((p, q) => q.score - p.score)
+  let best: ReturnType<typeof rated> | null = null
+  for (const [i, finalist] of rough.entries()) {
+    if (i >= REFINED && best) break
+    const { lattice, evidence, known, score } = rated(settle(finalist.lattice, finalist.evidence, measure, [0.05, 0.025]))
+    if ((!best || score > best.score) && inside(lattice, width, height) && convincing(evidence, known)) best = { lattice, evidence, known, score }
   }
   return best && { lattice: best.lattice, found: best.evidence.cells, sure: convincing(best.evidence, false) }
+}
+
+/** A imagem com metade da largura e da altura: cada ponto é a média de quatro. */
+function halve({ data, width, height }: Pixels): Pixels {
+  const [w, h] = [width >> 1, height >> 1]
+  const out = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const from = (y * 2 * width + x * 2) * 4
+      const to = (y * w + x) * 4
+      for (let k = 0; k < 3; k++)
+        out[to + k] = (data[from + k]! + data[from + 4 + k]! + data[from + width * 4 + k]! + data[from + width * 4 + 4 + k]!) >> 2
+      out[to + 3] = 255
+    }
+  return { data: out, width: w, height: h }
+}
+
+const scaled = ({ center, right, down }: Lattice, by: number): Lattice => {
+  const point = ({ x, y }: Point) => ({ x: x * by, y: y * by })
+  return { center: point(center), right: point(right), down: point(down) }
+}
+
+/**
+ * O mesmo que `detectFace`, bem mais barato quando o cubo não está muito longe:
+ * procura na imagem pela metade e só acerta a posição na inteira. Com
+ * `thorough`, procura também na inteira o que não achou na metade.
+ */
+export function detectFast(pixels: Pixels, last: Lattice | null = null, wide = false, thorough = true): Detection | null {
+  const { width, height } = pixels
+  const measure = (lattice: Lattice) => weigh(pixels, lattice)
+  const confirm = (from: Lattice, known: boolean): Detection | null => {
+    const { lattice, evidence } = settle(from, measure(from), measure)
+    if (!inside(lattice, width, height) || !convincing(evidence, known)) return null
+    return { lattice, found: evidence.cells, sure: convincing(evidence, false) }
+  }
+  if (last && !wide && inside(last, width, height)) {
+    const tracked = confirm(last, false)
+    if (tracked) return tracked
+  }
+  const small = detectFace(halve(pixels), last && scaled(last, 0.5), wide)
+  const found = small && confirm(scaled(small.lattice, 2), last !== null && continues(scaled(small.lattice, 2), last, 3))
+  return found ?? (thorough ? detectFace(pixels, last, wide) : null)
 }
 
 /** Recorta a face, desfazendo posição, tamanho e inclinação. */

@@ -1,4 +1,4 @@
-import { continues, detectFace, type Detection, type Lattice, type Point } from './detect'
+import { continues, detectFast, type Detection, type Lattice, type Point } from './detect'
 import { Pace } from './pace'
 import type { Pixels } from './sample'
 
@@ -36,9 +36,10 @@ export class SteadyFinder {
   private sureAt = -Infinity
   private lookedAround = -Infinity
   private candidate: { lattice: Lattice; at: number } | null = null
+  private thorough = false
   private readonly pace = new Pace()
 
-  constructor(private readonly detect: typeof detectFace = detectFace) {}
+  constructor(private readonly detect: typeof detectFast = detectFast) {}
 
   reset() {
     this.shown = null
@@ -55,7 +56,9 @@ export class SteadyFinder {
     // Um cubo visto em outro lugar precisa aparecer de novo no quadro seguinte.
     const wide = confirmable || now - this.lookedAround >= Math.max(LOOK_AROUND, slowest * LOOK_EVERY)
     if (wide) this.lookedAround = now
-    const detection = this.detect(pixels, last, wide)
+    // A busca minuciosa é cara e só serve a um cubo distante: um quadro sim, outro não, e nunca com o cubo já à vista.
+    this.thorough = !this.thorough && !(shown && now - shown.at < within(HOLD))
+    const detection = this.detect(pixels, last, wide, this.thorough)
     if (detection?.sure) this.sureAt = now
     const visible = shown !== null && now - shown.at < within(HOLD)
     const outline = visible ? shown.lattice : null

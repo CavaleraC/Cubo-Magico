@@ -136,7 +136,9 @@ export class ScanScreen implements FrameClient {
   private showStatus(found: boolean, covered: boolean, now: number) {
     const names = this.app.session.colorNames
     const recent = this.lastRead && now - this.lastRead.at < 1200 ? this.lastRead.face : null
-    const signal: [string, Tone] = recent ? [`Face de centro ${names[recent]} lida.`, 'ok']
+    const undecided = (recent === 'R' || recent === 'L') && this.app.session.warmUndecided
+    const signal: [string, Tone] = undecided ? ['Face lida. Se o centro é vermelho ou laranja, as próximas dizem.', 'ok']
+      : recent ? [`Face de centro ${names[recent]} lida.`, 'ok']
       : covered ? ['Tire o dedo do centro da face.', 'alert']
         : found ? ['Cubo encontrado, lendo.', 'ok']
           : now - this.lastFound > HINT_AFTER
@@ -156,8 +158,10 @@ export class ScanScreen implements FrameClient {
     for (const item of this.faces.children as HTMLCollectionOf<HTMLElement>) {
       const face = item.dataset.face as Face
       const read = !missing.includes(face)
-      item.classList.toggle('read', read)
-      item.setAttribute('aria-label', `${capitalize(names[face])}: ${read ? 'lida' : 'falta ler'}`)
+      const undecided = session.warmUndecided && (face === 'R' || face === 'L')
+      item.classList.toggle('read', read && !undecided)
+      item.classList.toggle('undecided', undecided)
+      item.setAttribute('aria-label', `${capitalize(names[face])}: ${undecided ? 'em dúvida' : read ? 'lida' : 'falta ler'}`)
     }
     this.captureButton.hidden = !this.fixed.checked
     this.captureButton.disabled = !this.viewfinder.camera.active
@@ -173,7 +177,8 @@ export class ScanScreen implements FrameClient {
     if (session.count === 0)
       return ['Mostre o cubo para a câmera', 'Comece por qualquer face. Segure pelas bordas, sem cobrir os adesivos.']
     if (!session.complete) {
-      const left = joinWords(missing.map((f) => names[f]))
+      const warm = session.warmUndecided
+      const left = joinWords([...missing.filter((f) => !warm || (f !== 'R' && f !== 'L')).map((f) => names[f]), ...(warm ? [`${names.R} ou ${names.L}`] : [])])
       return ['Vire e mostre outra face', missing.length === 1 ? `Falta só a de centro ${left}.` : `Faltam as de centro ${left}, em qualquer ordem.`]
     }
     if (session.possible && pending)

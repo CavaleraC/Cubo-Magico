@@ -447,6 +447,8 @@ body[data-screen='guide']:not([data-tracking]) .camera, body[data-screen='guide'
 .faces { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .faces li { inline-size: 1.5rem; block-size: 1.5rem; border: 2px solid var(--sticker); border-radius: 0.3rem; opacity: 0.55; }
 .faces .read { background: var(--sticker); opacity: 1; }
+/* Uma face lida que tanto pode ser a vermelha quanto a laranja: meio preenchida nas duas. */
+.faces .undecided { background: linear-gradient(135deg, var(--sticker) 50%, transparent 50%); opacity: 1; }
 
 .camera-off { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; text-align: center; color: var(--ash); }
 .camera-off p { max-inline-size: 34ch; text-wrap: balance; }
@@ -547,10 +549,56 @@ body[data-screen='scan'] .app { grid-template: minmax(13rem, 38dvh) minmax(9rem,
     padding-block: 0.5rem max(0.5rem, env(safe-area-inset-bottom));
     background: var(--black);
   }
-  body[data-screen='scan'] .app { grid-template-rows: minmax(13rem, 38dvh) minmax(7.5rem, 1fr) auto; }
-  body[data-screen='scan'] .panel { gap: 0.5rem; padding-block-start: 0.5rem; }
-  body[data-screen='scan'] .instruction { min-block-size: 2lh; margin-block: 0 0.25rem; font-size: 1.45rem; }
-  body[data-screen='scan'] .step { line-height: 1.35; }
+  /*
+   * Escaneando, a câmera é a tela: ocupa toda a largura e o que sobrar da altura.
+   * O aviso fica sobre o vídeo, onde a pessoa já olha; o cubo 3D, ao lado do texto.
+   */
+  body[data-screen='scan'] .app {
+    grid-template: 'camera camera' minmax(45dvh, 1fr) 'cube tally' auto 'cube title' auto 'cube detail' auto 'main main' auto 'foot foot' auto / 6.5rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+    padding: 0 0 max(0.5rem, env(safe-area-inset-bottom));
+  }
+  body[data-screen='scan'] :is([data-panel='scan'], [data-panel='scan'] > .step) { display: contents; }
+  body[data-screen='scan'] .camera { grid-area: camera; }
+  body[data-screen='scan'] .stage { grid-area: cube; align-self: center; margin-inline-start: 0.75rem; aspect-ratio: 1; }
+  body[data-screen='scan'] .stage-action { display: none; }
+  body[data-screen='scan'] .tally { grid-area: tally; margin: 0.75rem 1rem 0.6rem 0; justify-content: space-between; }
+  body[data-screen='scan'] .faces { gap: 0.3rem; }
+  body[data-screen='scan'] .faces li { inline-size: 1.2rem; block-size: 1.2rem; }
+  body[data-screen='scan'] .count { font-size: 0.875rem; }
+  body[data-screen='scan'] .instruction { grid-area: title; min-block-size: 0; margin: 0 1rem 0.2rem 0; font-size: 1.3rem; }
+  body[data-screen='scan'] #scan-detail { grid-area: detail; min-block-size: 2lh; margin: 0 1rem 0.4rem 0; font-size: 0.9375rem; line-height: 1.35; }
+  body[data-screen='scan'] .signal {
+    grid-area: camera;
+    z-index: 1;
+    align-self: end;
+    justify-self: center;
+    max-inline-size: calc(100% - 1.5rem);
+    margin-block-end: 0.75rem;
+    padding: 0.55rem 0.9rem 0.55rem 0.7rem;
+    border-color: transparent;
+    background: rgb(0 0 0 / 0.75);
+    color: var(--white);
+  }
+  body[data-screen='scan'] .signal .label { display: none; }
+  body[data-screen='scan'] .signal::before { grid-row: 1; }
+  body[data-screen='scan'] .signal p { min-block-size: 0; }
+  body[data-screen='scan'] .toolbar { grid-area: foot; justify-content: flex-start; margin-inline: 0.75rem; }
+  body[data-screen='scan'] .toolbar .quiet { margin-inline-end: 0; }
+  /* Recomeçar é raro: divide a linha com os ajustes. Capturar e Revisar, quando existem, ganham a linha de cima. */
+  body[data-screen='scan'] [data-panel='scan'] > .controls { display: contents; }
+  body[data-screen='scan'] #scan-restart { grid-area: foot; justify-self: end; flex: none; min-block-size: var(--target); margin-inline-end: 0.75rem; padding-inline: 1rem; background: none; color: var(--ash); }
+  body[data-screen='scan'] :is(#scan-capture, #scan-review) { grid-area: main; min-block-size: 3.25rem; margin: 0.25rem 0.75rem 0.5rem; }
+  body[data-screen='scan'] .viewfinder { inline-size: 100%; block-size: 100%; aspect-ratio: auto; border-radius: 0; }
+  /* Em pé, o vídeo preenche o quadro e só perde um pouco das pontas; o desenho por cima acompanha. */
+  body[data-screen='scan'] .optics {
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    inline-size: min(100cqi, 100cqb * var(--aspect));
+    aspect-ratio: var(--aspect);
+  }
+  body[data-screen='scan'] .camera[data-upright] .optics { inline-size: max(100cqi, 100cqb * var(--aspect)); }
+  body[data-screen='scan'] .flip { inset-block-start: max(0.75rem, env(safe-area-inset-top)); inset-inline-end: 0.75rem; }
   .controls button { font-size: 0.95rem; }
   .purposes { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
   .purpose { min-block-size: var(--target); padding: 0.5rem 0.75rem; }
